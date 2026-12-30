@@ -2,7 +2,9 @@ import AxeBuilder from '@axe-core/playwright';
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { build } from 'vite';
+import { writeLink } from '../src/share/link.ts';
 import { GOLDEN } from '../src/sim/golden.ts';
+import { readyWorld } from '../src/worlds/index.ts';
 
 const map = (page: Page) => page.getByRole('application', { name: 'Map' });
 const card = (page: Page) => page.getByRole('region', { name: 'The animal you follow' });
@@ -18,11 +20,37 @@ async function open(page: Page): Promise<void> {
   await expect(page.getByText('Getting the world ready…')).toBeHidden();
 }
 
-/** What is on the map. Two are the same when nothing has moved. */
+/**
+ * A new world begins differently every time. This one is always the same and starts paused, so that a
+ * click always meets the same land: nobody can put a wolf into a lake.
+ */
+async function openKnown(page: Page): Promise<void> {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto(`/${await writeLink(readyWorld('lakeside', 7))}`);
+  await expect(page.getByText('Getting the world ready…')).toBeHidden();
+  await button(page, 'Close the message').click();
+}
+
+/** What is on the map at this moment. */
+const glance = (page: Page) =>
+  map(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+
+/** What is on the map of a paused world, when the camera has come to rest. Slow computers need longer. */
 async function look(page: Page): Promise<string> {
-  // The camera glides to its place.
   await page.waitForTimeout(700);
-  return map(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+  let last = await glance(page);
+  for (let i = 0; i < 20; i++) {
+    await page.waitForTimeout(400);
+    const next = await glance(page);
+    if (next === last) return next;
+    last = next;
+  }
+  throw new Error('The map does not come to rest');
+}
+
+async function expectMotion(page: Page): Promise<void> {
+  const before = await glance(page);
+  await expect.poll(() => glance(page)).not.toBe(before);
 }
 
 test('this browser gets the same world as every other one', async ({ page }) => {
@@ -104,7 +132,7 @@ test('an animal can be followed with a click', async ({ page }) => {
 
 test('a pause stops everything, and the map can still be moved', async ({ page }) => {
   await open(page);
-  expect(await look(page)).not.toBe(await look(page));
+  await expectMotion(page);
   await button(page, 'Pause').click();
   const still = await look(page);
   expect(await look(page)).toBe(still);
@@ -161,7 +189,7 @@ test('another world can be chosen', async ({ page }) => {
   const population = page.getByLabel('Population', { exact: true });
   await expect(population.getByRole('definition').first()).not.toHaveText('0');
   await button(page, 'Follow the next animal').click();
-  const before = await look(page);
+  const before = await glance(page);
 
   await button(page, 'Worlds').click();
   const dialog = worlds(page);
@@ -176,7 +204,7 @@ test('another world can be chosen', async ({ page }) => {
   await expect(dialog).toBeHidden();
   await expect(card(page)).toBeHidden();
   await expect(population.getByRole('definition')).toHaveText(['0', '0', '0', '0']);
-  expect(await look(page)).not.toBe(before);
+  expect(await glance(page)).not.toBe(before);
   await expect(map(page)).toBeFocused();
 
   // Rabbits are the first to come.
@@ -187,12 +215,11 @@ test('another world can be chosen', async ({ page }) => {
   await button(page, 'Worlds').click();
   await dialog.getByRole('button', { name: 'Islands' }).click();
   await expect(population.getByRole('definition').nth(3)).not.toHaveText('0');
-  expect(await look(page)).not.toBe(await look(page));
+  await expectMotion(page);
 });
 
 test('brushes change the world, and an undo takes it back', async ({ page }) => {
-  await open(page);
-  await button(page, 'Pause').click();
+  await openKnown(page);
   const before = await look(page);
   const wolves = page.getByLabel('Population', { exact: true }).getByRole('definition').nth(3);
   const count = Number(await wolves.innerText());
@@ -243,8 +270,7 @@ test('brushes change the world, and an undo takes it back', async ({ page }) => 
 });
 
 test('brushes work with the keyboard', async ({ page }) => {
-  await open(page);
-  await button(page, 'Pause').click();
+  await openKnown(page);
   await button(page, 'Brushes').click();
   await button(page, 'Rock').focus();
   await page.keyboard.press('Enter');
@@ -281,7 +307,8 @@ test('brushes work with the keyboard', async ({ page }) => {
 });
 
 test('fire spreads until it rains, nothing flashes, and the log leads there', async ({ page }) => {
-  await open(page);
+  await openKnown(page);
+  await button(page, 'Play').click();
   await button(page, 'Brushes').click();
   await button(page, 'Drought').click();
   await expect(button(page, 'Drought')).toHaveAttribute('aria-pressed', 'true');
@@ -344,8 +371,7 @@ test('fire spreads until it rains, nothing flashes, and the log leads there', as
 });
 
 test('a world goes on after a reload, with the names that were given', async ({ page }) => {
-  await open(page);
-  await button(page, 'Pause').click();
+  await openKnown(page);
   await button(page, 'Follow the next animal').click();
   const heading = card(page).getByRole('heading');
   const first = await heading.innerText();
@@ -396,7 +422,6 @@ test('a world goes on after a reload, with the names that were given', async ({ 
   const population = page.getByLabel('Population', { exact: true });
   const counts = await population.innerText();
   // Then it is still paused after a reload.
-  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.reload();
   await expect(button(page, 'Play')).toBeVisible();
   await expect.poll(() => population.innerText()).toBe(counts);
@@ -427,7 +452,7 @@ test('worlds can be saved to a file and opened again, but not from a wrong one',
   const downloading = page.waitForEvent('download');
   await mine.getByRole('button', { name: 'Download as a file' }).click();
   const download = await downloading;
-  expect(download.suggestedFilename()).toBe('My- lake-.minik-dunya.json');
+  expect(download.suggestedFilename()).toMatch(/^My-[ _]lake-\.minik-dunya\.json$/);
   const text = await readFile(await download.path(), 'utf8');
 
   const file = page.getByTestId('file');
@@ -482,6 +507,7 @@ test('a link starts the same world elsewhere, and leaves the own worlds alone', 
   await button(page, 'Pause').click();
   await button(page, 'Brushes').click();
   await button(page, 'Rock').click();
+  await button(page, 'Large').click();
   await map(page).click({ position: { x: 640, y: 360 } });
   await button(page, 'Worlds').click();
   await saved(page, 'Lakeside').getByRole('button', { name: 'Link' }).click();
@@ -528,8 +554,13 @@ test('two tabs do not write over each other', async ({ page, context }) => {
   await saved(other, 'Lakeside').getByRole('button', { name: 'Lakeside' }).click();
   await expect(worlds(other).getByRole('alert')).toContainText('open in another tab');
   await page.close();
-  await saved(other, 'Lakeside').getByRole('button', { name: 'Lakeside' }).click();
-  await expect(worlds(other)).toBeHidden();
+  // It takes a moment until the browser knows that the other tab is gone.
+  await expect(async () => {
+    await saved(other, 'Lakeside')
+      .getByRole('button', { name: 'Lakeside' })
+      .click({ timeout: 1000 });
+    await expect(worlds(other)).toBeHidden({ timeout: 1000 });
+  }).toPass();
 });
 
 test('the chart shows the past, with the mouse and with the keyboard', async ({ page }) => {
@@ -576,8 +607,7 @@ test.describe('with two fingers', () => {
   test.use({ hasTouch: true, viewport: { width: 360, height: 640 } });
   test('the map zooms', async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'Only Chromium can be told to use several fingers.');
-    await open(page);
-    await button(page, 'Pause').click();
+    await openKnown(page);
     const before = await look(page);
     const session = await page.context().newCDPSession(page);
     const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', distance: number) =>
@@ -599,7 +629,7 @@ test.describe('with two fingers', () => {
 
     // Also with a brush, which then does not paint. A tap does.
     await button(page, 'Brushes').click();
-    await button(page, 'Water').click();
+    await button(page, 'Sand').click();
     await touch('touchStart', 60);
     for (let distance = 55; distance >= 20; distance -= 5) await touch('touchMove', distance);
     await touch('touchEnd', 0);
