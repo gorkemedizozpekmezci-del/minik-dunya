@@ -4,17 +4,20 @@ import { useI18n } from '../i18n/useI18n.ts';
 import { writeLink } from '../share/link.ts';
 import { MAX_FILE, toSaveData, type Save } from '../share/save.ts';
 import { MAX_WORLD_NAME } from '../share/text.ts';
-import { TICKS_PER_YEAR } from '../sim/index.ts';
 import { WORLD_IDS, readyWorld, type WorldId } from '../worlds/index.ts';
 import { Button, DIALOG } from './controls.tsx';
 import { MapPreview } from './Drawing.tsx';
+import { saveFile } from './files.ts';
 import { Icon } from './icons.tsx';
 import { library, type Item } from './library.ts';
 import { NameField } from './NameField.tsx';
 import { NoticeBar } from './NoticeBar.tsx';
+import { whenText } from './texts.ts';
 
 interface WorldsDialogProps {
   ref: RefObject<HTMLDialogElement | null>;
+  /** Whether it was ever opened. Until then nobody waits for the pictures of large maps. */
+  seen: boolean;
   /** Another world is on the screen now. */
   onSwitch: () => void;
 }
@@ -23,26 +26,20 @@ interface WorldsDialogProps {
 export const newWorld = (id: WorldId) => readyWorld(id, Math.floor(Math.random() * 2 ** 32));
 
 function download({ name, ...save }: Save): void {
-  const url = URL.createObjectURL(
-    new Blob([JSON.stringify(toSaveData({ name, ...save }))], { type: 'application/json' }),
-  );
-  const link = document.createElement('a');
-  link.href = url;
-  // Some characters are not allowed in the names of files.
-  link.download = `${name.replace(/[\\/:*?"<>|.]+/g, '-')}.minik-dunya.json`;
-  link.click();
-  setTimeout(() => {
-    URL.revokeObjectURL(url);
-  }, 10_000);
+  const data = JSON.stringify(toSaveData({ name, ...save }));
+  saveFile(new Blob([data], { type: 'application/json' }), name, 'minik-dunya.json');
 }
 
-export function WorldsDialog({ ref, onSwitch }: WorldsDialogProps) {
+export function WorldsDialog({ ref, seen, onSwitch }: WorldsDialogProps) {
   const { t } = useI18n();
   const items = useStore(library.store, (state) => state.items);
   const current = useStore(library.store, (state) => state.current);
   const notice = useStore(library.store, (state) => state.notice);
   const file = useRef<HTMLInputElement>(null);
-  const maps = useMemo(() => WORLD_IDS.map((id) => ({ id, map: readyWorld(id, 0) })), []);
+  const maps = useMemo(
+    () => (seen ? WORLD_IDS.map((id) => ({ id, map: readyWorld(id, 0) })) : []),
+    [seen],
+  );
   const go = async (change: Promise<boolean>) => {
     if (!(await change)) return;
     ref.current?.close();
@@ -198,8 +195,7 @@ function SavedWorld({ item: { id, savedAt, save }, isCurrent, onOpen }: SavedWor
             )}
             <p className="text-sm">
               {isCurrent && <strong>{t('worlds.current')} · </strong>}
-              {save &&
-                `${t('log.year', { year: Math.floor(save.world.tick / TICKS_PER_YEAR) + 1 })} · `}
+              {save && `${whenText(t, save.world.tick)} · `}
               {date(savedAt)}
             </p>
           </div>

@@ -17,7 +17,7 @@ export type ToWorker =
   | { type: 'recycle'; frame: Int32Array<ArrayBuffer> };
 
 export type FromWorker =
-  | { type: 'world'; width: number; height: number; looks: Uint8Array }
+  | { type: 'world'; width: number; height: number; looks: Uint16Array }
   | { type: 'frame'; frame: Int32Array<ArrayBuffer>; events: WorldEvent[] }
   /** After the frame of the same tick. */
   | { type: 'saved'; world: Snapshot };

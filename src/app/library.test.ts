@@ -1,19 +1,23 @@
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
+import { openDB } from 'idb';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { writeLink } from '../share/link.ts';
 import { MAX_NAMES, newSave, toSaveData } from '../share/save.ts';
 import {
   DEFAULT_SETTINGS,
   fingerprint,
+  forSpecies,
   restoreWorld,
   stepWorld,
   takeSnapshot,
   type World,
 } from '../sim/index.ts';
+import linksText from '../share/v1/links.json?raw';
+import rowsText from '../share/v1/rows.json?raw';
 import { makeSetup } from '../sim/testing.ts';
 import { Library, MAX_WORLDS } from './library.ts';
-import { openStorage, type Release, type Storage } from './storage.ts';
+import { openStorage, type Release, type Row, type Storage } from './storage.ts';
 
 const first = (): [string, ReturnType<typeof makeSetup>] => ['Lakeside', makeSetup()];
 
@@ -49,7 +53,7 @@ class Tab {
           const { interval } = save.history;
           const samples = Math.floor(world.tick / interval) + 1;
           const row = new Array<number>(samples).fill(1);
-          const history = { interval, counts: { rabbit: row, deer: row, fox: row, wolf: row } };
+          const history = { interval, counts: forSpecies(() => row) };
           return Promise.resolve({ world: takeSnapshot(world), chronicle, history });
         },
       });
@@ -87,6 +91,94 @@ class Tab {
 beforeEach(() => {
   held = new Set();
   vi.stubGlobal('indexedDB', new IDBFactory());
+});
+
+/** The database that version 1.0.0 has left in a real browser. */
+const old = JSON.parse(rowsText) as Row[];
+const openOld = () =>
+  openDB('minik-dunya', 1, {
+    upgrade: (db) => db.createObjectStore('worlds', { keyPath: 'id', autoIncrement: true }),
+  });
+async function installOld(rows = old): Promise<void> {
+  const db = await openOld();
+  for (const row of rows) await db.put('worlds', row);
+  db.close();
+}
+
+describe('worlds of version 1', () => {
+  it('come along once, and stay where they were', async () => {
+    await installOld();
+    const tab = await new Tab().start();
+    expect(tab.state).toMatchObject({ name: 'Forest', notice: { text: 'notice.copied' } });
+    await tab.library.list();
+    expect(tab.names).toEqual(['Forest', 'Islands', 'Bizim göl']);
+    const lake = tab.state.items.find(({ save }) => save?.name === 'Bizim göl');
+    expect(lake?.savedAt).toBe(old[0]?.savedAt);
+    await tab.library.resume(lake?.id ?? 0);
+    expect(tab.world).toMatchObject({ tick: 873, blaze: { burnt: 1057 } });
+    tab.play(300);
+    const { code } = tab;
+    await tab.library.save();
+    const islands = tab.state.items.find(({ save }) => save?.name === 'Islands');
+    await tab.library.remove(islands?.id ?? 0);
+    tab.crash();
+
+    // What was deleted does not come back, and what was played is not replaced.
+    const next = await new Tab().start();
+    expect(next.state.notice).toBeNull();
+    expect(next.code).toBe(code);
+    await next.library.list();
+    expect(next.names).toEqual(['Bizim göl', 'Forest']);
+    const db = await openOld();
+    expect(await db.getAll('worlds')).toEqual(old);
+    db.close();
+  });
+
+  it('are not taken from another tab, but follow when it is closed', async () => {
+    await installOld();
+    const open = (name: string) => (id: number, _: number, database: string | undefined) =>
+      Promise.resolve(database === name && id === 3 ? null : () => undefined);
+    const tab = await new Tab(() => openStorage(open('minik-dunya'))).start();
+    expect(tab.state).toMatchObject({ name: 'Islands', notice: { text: 'notice.elsewhere' } });
+    tab.crash();
+    const next = await new Tab(() => openStorage(open('none'))).start();
+    expect(next.state.notice?.text).toBe('notice.copied');
+    await next.library.list();
+    expect(next.names.toSorted()).toEqual(['Bizim göl', 'Forest', 'Islands']);
+  });
+
+  it('come only once when two tabs start together', async () => {
+    await installOld();
+    const [one, two] = await Promise.all([openStorage(), openStorage()]);
+    const copied = await Promise.all([one.copyPrevious(), two.copyPrevious()]);
+    expect(copied.reduce((sum, { count }) => sum + count, 0)).toBe(3);
+    expect(await one.all()).toHaveLength(3);
+  });
+
+  it('leave no trace where there were none', async () => {
+    const tab = await new Tab().start();
+    expect(tab.state).toMatchObject({ name: 'Lakeside', notice: null });
+    expect((await indexedDB.databases()).map(({ name }) => name)).toEqual(['minik-dunya-2']);
+  });
+
+  it('can be tried again if something goes wrong', async () => {
+    // Not a database of version 1.
+    (await openDB('minik-dunya', 1)).close();
+    const tab = await new Tab().start();
+    expect(tab.state).toMatchObject({ name: 'Lakeside', notice: { text: 'notice.notCopied' } });
+    expect(tab.state.notice?.error).toBe(true);
+  });
+
+  it('tell that a link is old', async () => {
+    const { start } = JSON.parse(linksText) as { start: string };
+    await installOld();
+    const tab = await new Tab().start(start);
+    expect(tab.state).toMatchObject({ name: 'Shared', notice: { text: 'notice.sharedOld' } });
+    await tab.library.follow(await writeLink(makeSetup()), 'Shared');
+    expect(tab.state.notice?.text).toBe('notice.shared');
+    await tab.library.follow(start, 'Shared');
+    expect(tab.state.notice?.text).toBe('notice.sharedOld');
+  });
 });
 
 describe('the library', () => {
@@ -180,7 +272,7 @@ describe('the library', () => {
       ['{', 'notice.broken'],
       ['{}', 'notice.broken'],
       [JSON.stringify({ ...data, version: 9 }), 'notice.newer'],
-      [JSON.stringify({ ...data, more: 'x'.repeat(2_000_000) }), 'notice.large'],
+      [JSON.stringify({ ...data, more: 'x'.repeat(4_000_000) }), 'notice.large'],
     ] as const) {
       expect(await tab.library.import(text, 'File')).toBe(false);
       expect(tab.state.notice).toEqual({ text: notice, error: true });

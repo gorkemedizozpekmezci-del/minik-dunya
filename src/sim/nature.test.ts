@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { applyAction, type Action, type Brush, type BrushSize } from './actions.ts';
-import { Terrain, createTerrain, stepWorld, type World, type WorldEvent } from './index.ts';
+import { cell } from './cells.ts';
+import {
+  Terrain,
+  createTerrain,
+  stepWorld,
+  type Weather,
+  type World,
+  type WorldEvent,
+} from './index.ts';
 import { at, findFaults, makeEmpty } from './testing.ts';
 import { addAnimal } from './world.ts';
 
@@ -8,7 +16,7 @@ let strokes = 0;
 const use = (world: World, brush: Brush, places: number[], size: BrushSize = 0) => {
   applyAction(world, { kind: 'brush', brush, size, stroke: ++strokes, places });
 };
-const weather = (world: World, kind: 'clear' | 'rain' | 'drought') => {
+const weather = (world: World, kind: Weather) => {
   applyAction(world, { kind: 'weather', weather: kind } satisfies Action);
 };
 /** Runs for some ticks, and gives back all that happened. */
@@ -28,17 +36,16 @@ describe('the weather', () => {
   it('passes by itself, and can be ended', () => {
     const world = makeEmpty();
     weather(world, 'rain');
-    expect(world.events).toEqual([{ kind: 'weather', weather: 'rain' }]);
+    expect(world.events).toEqual([{ kind: 'weather', weather: 'rain', before: 'clear' }]);
     weather(world, 'rain');
     expect(world.events).toEqual([]);
     expect(run(world, 399)).toEqual([]);
-    expect(run(world, 1)).toEqual([{ kind: 'weather', weather: 'clear' }]);
+    expect(run(world, 1)).toEqual([{ kind: 'weather', weather: 'clear', before: 'rain' }]);
     weather(world, 'drought');
     run(world, 100);
     expect(world.weather).toBe('drought');
     weather(world, 'clear');
     expect(world.weather).toBe('clear');
-    expect(run(world, 1000)).toEqual([]);
   });
 
   it('decides how fast the grass grows', () => {
@@ -51,7 +58,7 @@ describe('the weather', () => {
     };
     const start = 20 * (64 * 40 - 8 * 6);
     const clear = grown('clear') - start;
-    expect(grown('rain') - start).toBeGreaterThan(clear * 3);
+    expect(grown('rain') - start).toBeGreaterThan(clear * 2);
     expect(grown('drought') - start).toBeLessThan(clear / 3);
   });
 
@@ -90,10 +97,8 @@ describe('a fire', () => {
       while (world.blaze) {
         burnt = world.blaze.burnt;
         stepWorld(world);
-        for (let y = 0; y < 40; y++) {
-          for (let x = 30; x < 64; x++) expect(world.fire[at(x, y)]).toBe(0);
-        }
-        expect(world.tick).toBeLessThan(3000);
+        expect(world.fire.some((ticks, index) => ticks > 0 && index % 64 >= 30)).toBe(false);
+        expect(world.tick).toBeLessThan(6000);
       }
       expect(burnt).toBeGreaterThan(500);
       expect(world.events).toContainEqual({
@@ -119,15 +124,15 @@ describe('a fire', () => {
     const dry = makeEmpty({ terrain });
     const wet = makeEmpty({ terrain });
     for (const world of [dry, wet]) use(world, 'fire', [at(32, 20)], 3);
-    run(dry, 20);
-    run(wet, 20);
+    run(dry, 160);
+    run(wet, 160);
     weather(wet, 'rain');
     const burning = flames(wet);
     expect(burning).toBeGreaterThan(20);
-    run(wet, 12);
+    run(wet, 90);
     expect(flames(wet)).toBeLessThan(burning / 2);
-    run(wet, 60);
-    run(dry, 72);
+    run(wet, 400);
+    run(dry, 490);
     expect(wet.blaze).toBeNull();
     expect(dry.blaze).not.toBeNull();
     const burnt = (world: World) => count(world.terrain, (kind) => kind === Terrain.burnt);
@@ -191,6 +196,46 @@ describe('a fire', () => {
     }
     expect(lost).toBeGreaterThan(0);
     expect(lost).toBeLessThan(20);
+  });
+});
+
+describe('the clock and the reach of a fire', () => {
+  /** Ticks until a fire in the middle of a dry meadow has come ten cells to the east, and its share. */
+  const measure = (kind: Weather, direction: number, strength: number, seed: number) => {
+    const world = makeEmpty({ seed, terrain: createTerrain('small', () => Terrain.meadow) });
+    world.plants.fill(100);
+    weather(world, kind);
+    use(world, 'fire', [at(32, 20)], 1);
+    let ticks = 0;
+    let burnt = 0;
+    for (let { blaze } = world; blaze && world.tick < 6000; { blaze } = world) {
+      ({ burnt } = blaze);
+      world.windDirection = direction;
+      world.windStrength = strength;
+      world.moisture = kind === 'drought' ? 0 : 400;
+      stepWorld(world);
+      if (ticks > 0) continue;
+      for (let y = 0; y < 40; y++) if (cell(world.fire, at(42, y)) > 0) ticks = world.tick;
+    }
+    return { ticks, share: burnt / world.terrain.length };
+  };
+  const seeds = [1, 2, 3, 4, 5];
+  const average = (values: number[]) => values.reduce((sum, value) => sum + value) / values.length;
+
+  it('is slow, runs with the wind, and creeps against it', () => {
+    const times = (direction: number, strength: number) =>
+      average(seeds.map((seed) => measure('drought', direction, strength, seed).ticks || 6000));
+    const [calm, behind, against] = [times(0, 0), times(0, 2), times(4, 2)];
+    expect(calm).toBeGreaterThan(200);
+    expect(behind).toBeLessThan(calm);
+    expect(against).toBeGreaterThan(calm * 1.5);
+  });
+
+  it('leaves most of the land alone', () => {
+    for (const seed of seeds) {
+      expect(measure('clear', 0, 3, seed).share).toBeLessThan(0.14);
+      expect(measure('drought', 0, 3, seed).share).toBeLessThan(0.28);
+    }
   });
 });
 

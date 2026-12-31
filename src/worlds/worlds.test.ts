@@ -21,7 +21,9 @@ describe('the ready-made worlds', () => {
   });
 
   it('look like their names', () => {
-    const [lakeside, forest, islands, empty] = WORLD_IDS.map(shares);
+    const [lakeside, forest, islands, empty] = (
+      ['lakeside', 'forest', 'islands', 'empty'] as const
+    ).map(shares);
     expect(lakeside?.('meadow')).toBeGreaterThan(0.6);
     expect(lakeside?.('water')).toBeGreaterThan(0.1);
     expect(forest?.('tree')).toBeGreaterThan(2 * (lakeside?.('tree') ?? 0));
@@ -30,6 +32,53 @@ describe('the ready-made worlds', () => {
     expect(islands?.('meadow')).toBeGreaterThan(0.3);
     expect(empty?.('meadow')).toBeGreaterThan(0.95);
     expect(empty?.('water')).toBeGreaterThan(0);
+    for (const world of [shares('valley'), shares('wilderness')]) {
+      expect(world('water')).toBeGreaterThan(0.08);
+      expect(world('meadow')).toBeGreaterThan(0.5);
+      expect(world('tree')).toBeGreaterThan(0.08);
+    }
+  });
+
+  it('never change, because links only have their names', () => {
+    const codes = WORLD_IDS.map((id) => {
+      const { size, terrain } = readyWorld(id, 1);
+      const code = terrain.reduce((hash, kind) => Math.imul(hash ^ kind, 0x0100_0193), 0x811c_9dc5);
+      return [id, size, (code >>> 0).toString(16)];
+    });
+    expect(codes).toMatchInlineSnapshot(`
+      [
+        [
+          "lakeside",
+          "medium",
+          "b95c001f",
+        ],
+        [
+          "forest",
+          "medium",
+          "600613ec",
+        ],
+        [
+          "islands",
+          "large",
+          "9348873",
+        ],
+        [
+          "valley",
+          "wide",
+          "ff62bd1a",
+        ],
+        [
+          "wilderness",
+          "giant",
+          "45ed06d7",
+        ],
+        [
+          "empty",
+          "medium",
+          "8e5f66ad",
+        ],
+      ]
+    `);
   });
 
   it('have every species, except for the empty one', () => {

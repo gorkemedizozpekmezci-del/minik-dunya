@@ -14,6 +14,7 @@ import {
   restoreWorld,
   stepWorld,
   takeSnapshot,
+  DISASTERS,
   type World,
   type WorldSetup,
 } from '../sim/index.ts';
@@ -36,16 +37,17 @@ import {
   readChanges,
   readLook,
   writeFrame,
+  frameDisaster,
 } from './frame.ts';
 import { WorldHost } from './host.ts';
 import type { FromWorker, ToWorker } from './protocol.ts';
 
-const looksOf = (world: World) => Uint8Array.from(world.terrain, (_, cell) => lookOf(world, cell));
+const looksOf = (world: World) => Uint16Array.from(world.terrain, (_, cell) => lookOf(world, cell));
 const startOf = (setup: WorldSetup): ToWorker => ({
   type: 'start',
   world: takeSnapshot(createWorld(setup)),
 });
-const newFrame = (world: World) => new Int32Array(frameLength(world.terrain.length));
+const newFrame = (world: World) => new Int32Array(frameLength(world));
 
 describe('a frame', () => {
   it('has all that is shown of every animal, also when the array was used before', () => {
@@ -114,7 +116,50 @@ describe('a frame', () => {
     expect([frameWeather(frame), canUndo(frame)]).toEqual(['drought', true]);
     const seen: unknown[] = [];
     readChanges(frame, (at, look) => seen.push({ at, ...readLook(look) }));
-    expect(seen).toEqual([{ at: 130, kind: Terrain.tree, level: 0, burning: true }]);
+    expect(seen).toEqual([
+      {
+        at: 130,
+        kind: Terrain.tree,
+        level: 1,
+        burning: true,
+        flowers: false,
+        flooded: false,
+        cracks: 0,
+      },
+    ]);
+  });
+
+  it('shows disasters, and what they do to the ground', () => {
+    const world = createWorld(makeSetup());
+    const looks = looksOf(world);
+    const frame = newFrame(world);
+    writeFrame(frame, world, looks);
+    expect(frameDisaster(frame)).toBeNull();
+    for (const disaster of DISASTERS) {
+      applyAction(world, { kind: 'disaster', disaster, at: 700 });
+      const { tick } = world;
+      let struck = -1;
+      let flooded = 0;
+      let cracks = 0;
+      for (let i = 0; i < 100; i++) {
+        const lightning = world.events.some(({ kind }) => kind === 'lightning');
+        if (lightning) struck = world.tick;
+        writeFrame(frame, world, looks);
+        const view = frameDisaster(frame);
+        // A quake is over by then.
+        if (!world.disaster) expect(view).toBeNull();
+        else expect(view).toMatchObject({ kind: disaster, since: tick, struck });
+        readChanges(frame, (_, look) => {
+          const now = readLook(look);
+          if (now.flooded) flooded++;
+          cracks = Math.max(cracks, now.cracks);
+        });
+        stepWorld(world);
+      }
+      expect(struck >= 0, disaster).toBe(disaster === 'storm');
+      expect(flooded > 0, disaster).toBe(disaster === 'flood');
+      if (disaster === 'quake') expect(cracks).toBe(3);
+    }
   });
 
   it('tells which grass looks different now, and only that', () => {
@@ -141,7 +186,7 @@ describe('a frame', () => {
     const world = createWorld(
       makeSetup({ animals: animals({ rabbit: 600 }), settings: DEFAULT_SETTINGS }),
     );
-    const looks = new Uint8Array(world.terrain.length).fill(99);
+    const looks = new Uint16Array(world.terrain.length).fill(99);
     const frame = newFrame(world);
     writeFrame(frame, world, looks);
     let changes = 0;
@@ -243,14 +288,16 @@ describe('the host of a world', () => {
     host.receive({ type: 'recycle', frame: small });
     host.receive({ type: 'step' });
     expect(frames().at(-1)?.frame).not.toBe(small);
-    expect(frames().at(-1)?.frame).toHaveLength(frameLength(128 * 80));
+    expect(frames().at(-1)?.frame).toHaveLength(frameLength(createWorld(largeSetup)));
   });
 
   it('does what the user wants at once, also in a pause', () => {
     const { host, sent, frames, ticks } = start();
     host.receive(startOf(setup));
     host.receive({ type: 'act', action: { kind: 'weather', weather: 'rain' } });
-    expect(frames().at(-1)?.events).toEqual([{ kind: 'weather', weather: 'rain' }]);
+    expect(frames().at(-1)?.events).toEqual([
+      { kind: 'weather', weather: 'rain', before: 'clear' },
+    ]);
     host.receive({
       type: 'act',
       action: { kind: 'brush', brush: 'rock', size: 1, stroke: 1, places: [200] },

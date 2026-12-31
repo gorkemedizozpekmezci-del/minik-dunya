@@ -40,8 +40,13 @@ export default defineConfig([
     rules: only('\\./|\\.\\./(sim|live)/', 'The drawing knows nothing about the controls.'),
   },
   {
+    files: ['src/sound/**/*.ts'],
+    ignores: ['src/**/*.test.ts'],
+    rules: only('\\./|\\.\\./(sim|view)/', 'The sounds know nothing about the controls.'),
+  },
+  {
     files: ['src/share/**/*.ts'],
     ignores: ['src/**/*.test.ts'],
-    rules: only('\\./|\\.\\./(sim|live)/|zod$', 'Saved data only knows the world.'),
+    rules: only('\\./|\\.\\./(sim|live|worlds)/|zod$', 'Saved data only knows the world.'),
   },
 ]);

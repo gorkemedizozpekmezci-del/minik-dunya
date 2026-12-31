@@ -2,25 +2,54 @@
 
 A little piece of nature that lives in your browser. **[Open the world](https://gorkemedizozpekmezci-del.github.io/minik-dunya/)** · English | [Türkçe](README.tr.md)
 
-Rabbits and deer look for grass, foxes and wolves hunt, families grow and herds stay together. You watch,
-follow a single animal through its life, or shape the land and see what happens.
+Rabbits and deer graze, squirrels hide nuts, foxes and wolves hunt, hawks glide above the meadows, ducks swim
+on the lake, and bears sleep through the winter. You watch, follow a single animal through its life, or shape the land and see what
+happens.
 
 _Minik Dünya_ is Turkish for "tiny world".
 
-![A meadow by a lake with rabbits and deer, and a card about the rabbit that is followed](docs/world-en.png)
+![A meadow with rabbits, deer and boars, and a card about the rabbit that is followed](docs/world-en.png)
 
 - **Animals that decide for themselves.** They eat, drink, sleep, hunt, flee, find mates and raise young.
-- **Four worlds to start with:** a lakeside, a forest, islands, and an empty land where animals arrive over
-  time.
+- **Thirteen species that need each other,** on land, in the air and in the water. Nuts that squirrels forget become trees, also where a wood has burnt.
+  Flowers come up where boars have dug. Squirrels are safe on trees, and only young boars are hunted.
+- **Birds and water animals.** Songbirds spread flowers and bushes. Hawks hunt by day and owls by night. Bears
+  catch fish, and frogs live where there are reeds. A flock of birds or a shoal of fish counts as one animal.
+- **Families.** The young take the color, the marks and the size of their fur from both parents. That is only how
+  they look. A card shows the generation of an animal, and how many young it has had.
+- **Six worlds to start with:** a lakeside, a forest, islands, a wide valley, a great wilderness, and an empty
+  land where animals arrive over time.
 - **Brushes** for lakes, woods, bushes, beaches and rocks, and for adding animals or taking them away, with an
   undo.
-- **Rain, drought and fire.** Fire stops at water, sand and rocks, animals run from it, and rain puts it out.
-- **A world log** of births, losses, fires and arrivals. Click an entry, and the map goes there.
-- **A population chart** from the first day until now, and six settings of nature.
+- **Seasons, days and nights.** Grass thrives in spring, leaves fall in autumn, and in winter there is snow, and
+  shallow water freezes. Animals can walk on it, and go ashore when it melts.
+- **Rain, snow, drought, wind and fire.** Wind drives a fire along. Water, sand and rocks stop it, rain and snow
+  put it out, and animals run from it.
+- **Storms with lightning, blizzards, floods, tornados and earthquakes.** They come by themselves from time to
+  time, or when you call them. You can end them, undo them or turn them off. They frighten animals and make them
+  hungry, but only fire kills directly. Lightning is a soft light that never flashes.
+- **Sounds of nature:** wind, water, rain, fire, crickets, thunder, and a voice for each of the thirteen species.
+  There are no sound files: code makes all of them. It is silent until you switch it on, and the closer you
+  are, the clearer it gets.
+- **Cinema mode and photos:** `H` hides all the controls, and only the world is left. Download what you see as
+  a PNG.
+- **A world log** of births, losses, fires, disasters and arrivals. Click an entry, and the map goes there.
+- **A population chart** for land, air and water, from the first day until now, and seven settings of nature.
+- **A minimap** with all animals, fires and disasters. Click it to go there.
+- **A land with many details:** six kinds of trees, shadows that follow the sun, foam along the shore, footprints
+  in snow and sand, butterflies, falling leaves and fireflies. All of them are still if you prefer less motion.
+- **Fast drawing with WebGL2**, and a simple view for devices where that does not work, without swaying trees
+  and moving shadows. The map switches by itself if the graphics card is lost.
 - **Your worlds are saved** while you play, and can be downloaded as files or shared as links.
 - **Turkish and English,** on computers and phones, with the mouse, by touch or with the keyboard.
 
-![A forest fire in a drought, stopped by a lake that was drawn, with the world log](docs/fire-en.png)
+| Winter                                                                        | Autumn                                                                          |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| ![Snow on the meadow, ice on the lake, trees without leaves](docs/winter.png) | ![Yellow and red trees by a lake, with deer, boars and an owl](docs/autumn.png) |
+
+These two are photos from the cinema mode.
+
+![A forest fire in a drought, on its way to a lake, with the world log](docs/fire-en.png)
 
 | How the species have changed, and the settings                                           | On a phone                                                                                         |
 | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
@@ -36,6 +65,7 @@ _Minik Dünya_ is Turkish for "tiny world".
 | Pause                             | The button                           | The button             | Space                                   |
 | Paint with a brush                | Drag; the right button moves the map | Drag; two fingers zoom | Arrow keys, `Enter`, `Shift`+arrow      |
 | Undo a stroke                     | The button                           | The button             | `Ctrl+Z`                                |
+| See nothing but the world         | The button                           | The button             | `H`; `H` or `Escape` to go back         |
 | Put the brush away, close a panel | The button                           | The button             | `Escape`                                |
 
 ## Saving and sharing
@@ -55,9 +85,13 @@ your browser. A link holds its world in the part after `#`, which browsers do no
 
 ## Limits
 
-- This is a simplified model. It does not predict real nature. A year in the game takes a minute.
-- A species can die out. In an automated check of 80 worlds over an hour each, all species lived on in 77.
-- A world has room for 600 animals.
+- The animal voices are imitations, not recordings. In silent mode, an iPhone or iPad may not play any sound.
+- An undo of a disaster brings back the land, but not the animals that died in the meantime.
+- This is a simplified model. It does not predict real nature. In the game, a day takes two
+  minutes and a year takes 16.
+- A species can die out. In an automated check of 84 worlds with many disasters, all species were there after an
+  hour, because animals of a lost species can arrive again. Without arrivals, 3 of 84 worlds had lost one. Squirrels need trees, so none come to the empty land by themselves.
+- A world has room for 600 animals, a wide one for 800 and a giant one for 1,200.
 - If you delete the data of your browser, your worlds are gone. Some browsers, such as Safari, may also delete
   it when you have not visited a page for some time. Download the worlds that matter to you.
 - The tests run in Chrome, Edge, Firefox and WebKit, the engine of Safari. The app has not been tested on real
@@ -80,15 +114,16 @@ You need Node.js 22.18 or later.
 The tests also run in `edge`, `firefox` and `webkit`. The last two have to be downloaded first, with
 `npx playwright install firefox webkit`.
 
-| Folder       | Content                                                                 |
-| ------------ | ----------------------------------------------------------------------- |
-| `src/sim`    | The engine: whole numbers only, no DOM, no chance, no clock             |
-| `src/worlds` | The maps to start with                                                  |
-| `src/live`   | The worker that runs a world, and what it sends to the screen           |
-| `src/view`   | Pixel art, ground, camera and motion on a canvas. All drawings are code |
-| `src/app`    | The controls around the map, and the worlds in the browser              |
-| `src/share`  | Worlds as links and files, read strictly                                |
-| `src/i18n`   | Turkish and English                                                     |
+| Folder       | Content                                                                     |
+| ------------ | --------------------------------------------------------------------------- |
+| `src/sim`    | The engine: whole numbers only, no DOM, no chance, no clock                 |
+| `src/worlds` | The maps to start with                                                      |
+| `src/live`   | The worker that runs a world, and what it sends to the screen               |
+| `src/view`   | Pixel art, ground, camera and motion, painted with WebGL2 or a plain canvas |
+| `src/sound`  | All sounds, made by code, and what decides which of them are heard          |
+| `src/app`    | The controls around the map, and the worlds in the browser                  |
+| `src/share`  | Worlds as links and files, read strictly                                    |
+| `src/i18n`   | Turkish and English                                                         |
 
 The same seed and the same map always give the same world, in every browser: the tests compare a fingerprint
 of the opening world. What a user does is an action between two ticks, so the same actions after the same

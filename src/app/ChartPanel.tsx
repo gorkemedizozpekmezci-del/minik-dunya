@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { useI18n } from '../i18n/useI18n.ts';
 import type { HistoryState } from '../live/history.ts';
-import { SPECIES, TICKS_PER_YEAR, type Species } from '../sim/index.ts';
-import { linePath, scaleFor, summarize, yearMarks } from './chart.ts';
+import { SPECIES, TRAITS, type Species } from '../sim/index.ts';
+import { linePath, scaleFor, summarize, timeMarks } from './chart.ts';
 import { Button, PANEL } from './controls.tsx';
 import { AnimalIcon } from './Drawing.tsx';
+import { LIVING, LIVINGS, type Living } from './groups.ts';
 import { Icon } from './icons.tsx';
+import { whenText } from './texts.ts';
 
 interface ChartPanelProps {
   history: HistoryState;
@@ -22,6 +24,9 @@ export function ChartPanel({ history, counts, onClose }: ChartPanelProps) {
   const { t } = useI18n();
   /** The time that is looked at, in ticks, or `null` for now. */
   const [chosen, setChosen] = useState<number | null>(null);
+  /** All thirteen at once would be too small, or too high. */
+  const [group, setGroup] = useState<Living>('land');
+  const shown = LIVING[group];
   const last = history.counts.rabbit.length - 1;
   const index =
     chosen === null ? last : Math.min(last, Math.max(0, Math.round(chosen / history.interval)));
@@ -31,14 +36,13 @@ export function ChartPanel({ history, counts, onClose }: ChartPanelProps) {
   const choose = (next: number) => {
     setChosen(next >= last ? null : next * history.interval);
   };
-  const time = past
-    ? t('log.year', { year: Math.floor((index * history.interval) / TICKS_PER_YEAR) + 1 })
-    : t('chart.now');
+  const time = past ? whenText(t, index * history.interval) : t('chart.now');
+  const { unit, marks } = timeMarks(history);
   const place = last === 0 ? 100 : (index * 100) / last;
   return (
     <section
       aria-label={t('chart.title')}
-      className={`pointer-events-auto max-h-[min(55dvh,calc(100dvh-22rem))] w-[min(35rem,100%)] short:max-h-[calc(100dvh-13rem)] overflow-y-auto p-1 ${PANEL}`}
+      className={`pointer-events-auto max-h-[calc(100dvh-24.5rem)] sm:max-h-[min(55dvh,calc(100dvh-22rem))] w-[min(35rem,100%)] short:max-h-[calc(100dvh-13rem)] overflow-y-auto p-1 ${PANEL}`}
     >
       <div className="flex items-center gap-3 pl-2">
         <h2 className="font-serif text-lg font-semibold">{t('chart.title')}</h2>
@@ -47,14 +51,28 @@ export function ChartPanel({ history, counts, onClose }: ChartPanelProps) {
           <Icon shape="close" />
         </Button>
       </div>
+      <div role="group" aria-label={t('chart.groups')} className="mb-1 flex px-1">
+        {LIVINGS.map((name) => (
+          <Button
+            key={name}
+            aria-pressed={name === group}
+            onClick={() => {
+              setGroup(name);
+            }}
+            className="px-3 text-sm"
+          >
+            {t(`chart.${name}`)}
+          </Button>
+        ))}
+      </div>
       <div className="grid grid-cols-[auto_1fr_auto] gap-x-2 gap-y-2 px-2 text-sm">
-        {SPECIES.map((species, row) => {
+        {shown.map((species, row) => {
           const scale = scaleFor(history.counts[species]);
           const line = linePath(history.counts[species], scale);
           return (
             <div key={species} className="contents">
               <div
-                className="col-start-1 flex h-10 items-center gap-2"
+                className="col-start-1 flex h-8 sm:h-10 items-center gap-2"
                 style={{ gridRow: row + 1 }}
               >
                 <span className="flex w-5 justify-center">
@@ -66,7 +84,7 @@ export function ChartPanel({ history, counts, onClose }: ChartPanelProps) {
                 </span>
               </div>
               <div
-                className="col-start-2 h-10 border-b border-line pt-1"
+                className="col-start-2 h-8 sm:h-10 border-b border-line pt-1"
                 style={{ gridRow: row + 1 }}
               >
                 <svg
@@ -85,7 +103,7 @@ export function ChartPanel({ history, counts, onClose }: ChartPanelProps) {
               </div>
               <div
                 aria-hidden="true"
-                className="col-start-3 flex h-10 flex-col justify-between pt-1 text-xs leading-none tabular-nums"
+                className="col-start-3 flex h-8 sm:h-10 flex-col justify-between pt-1 text-xs leading-none tabular-nums"
                 style={{ gridRow: row + 1 }}
               >
                 <span>{scale}</span>
@@ -95,7 +113,8 @@ export function ChartPanel({ history, counts, onClose }: ChartPanelProps) {
           );
         })}
         <div
-          className="relative col-start-2 row-span-4 row-start-1 cursor-crosshair touch-pan-y rounded-sm has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-leaf"
+          style={{ gridRow: `1 / ${shown.length + 1}` }}
+          className="relative col-start-2 cursor-crosshair touch-pan-y rounded-sm has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-leaf"
           onPointerMove={(event) => {
             const { left, width } = event.currentTarget.getBoundingClientRect();
             const share = Math.min(1, Math.max(0, (event.clientX - left) / width));
@@ -117,7 +136,7 @@ export function ChartPanel({ history, counts, onClose }: ChartPanelProps) {
             aria-label={t('chart.time')}
             aria-valuetext={[
               time,
-              ...SPECIES.map((species) => `${t(`species.${species}`)} ${countOf(species)}`),
+              ...shown.map((species) => `${t(`species.${species}`)} ${countOf(species)}`),
             ].join(', ')}
             onChange={(event) => {
               choose(event.target.valueAsNumber);
@@ -128,21 +147,32 @@ export function ChartPanel({ history, counts, onClose }: ChartPanelProps) {
             <span className="absolute inset-y-0 w-px bg-ink" style={{ left: `${place}%` }} />
           )}
         </div>
-        <div aria-hidden="true" className="relative col-start-2 row-start-5 h-5 text-xs">
-          {yearMarks(history).map((mark) => (
+        <div
+          aria-hidden="true"
+          className="relative col-start-2 h-5 text-xs"
+          style={{ gridRow: shown.length + 1 }}
+        >
+          {marks.map((mark) => (
             <span
-              key={mark.year}
+              key={mark.number}
               className={`absolute top-1 leading-none tabular-nums ${mark.place > 0 ? (mark.place > 97 ? '-translate-x-full' : '-translate-x-1/2') : ''}`}
               style={{ left: `${mark.place}%` }}
             >
-              {mark.year}
+              {mark.number}
             </span>
           ))}
         </div>
-        <span aria-hidden="true" className="col-start-3 row-start-5 pt-1 text-xs leading-none">
-          {t('chart.year')}
+        <span
+          aria-hidden="true"
+          className="col-start-3 pt-1 text-xs leading-none"
+          style={{ gridRow: shown.length + 1 }}
+        >
+          {t(`chart.${unit}`)}
         </span>
       </div>
+      {shown.some((species) => TRAITS[species].flock) && (
+        <p className="px-2 pt-1 text-sm">{t('chart.flocks')}</p>
+      )}
       <details className="px-2 text-sm">
         <summary className="flex min-h-11 cursor-pointer items-center font-semibold text-leaf underline">
           {t('chart.table')}

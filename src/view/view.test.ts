@@ -148,9 +148,13 @@ describe('the drawings', () => {
       const drawing = DRAWINGS.find((one) => one.name === name)?.drawing ?? [];
       return { width: drawing[0]?.length, height: drawing.length };
     };
-    for (const name of ['broadleaf', 'conifer', 'bush', 'boulder', 'stump']) {
+    const standing = DRAWINGS.filter(({ name }) => /^(bare )?tree|^bush|^rock|stump/.test(name));
+    expect(standing.length).toBeGreaterThan(13);
+    for (const { name } of standing) {
       // One more row for the shadow.
       expect(sizeOf(name).height).toBeLessThan(STRIP);
+      // The plain painter only cleans the cells beside it. The wind and the nudge need some room.
+      expect(sizeOf(name).width).toBeLessThanOrEqual(3 * CELL - 4);
     }
     // A flame must not get brighter or darker while it moves.
     const lit = (name: string) =>
@@ -159,7 +163,9 @@ describe('the drawings', () => {
         .replaceAll('.', '').length ?? 0;
     expect(Math.abs(lit('flame 0') - lit('flame 1')) / lit('flame 0')).toBeLessThan(0.1);
     // They are moved by up to two pixels to each side.
-    expect(sizeOf('bush').width).toBeLessThanOrEqual(CELL - 4);
+    for (const name of ['bush 0', 'bush 1']) {
+      expect(sizeOf(name).width).toBeLessThanOrEqual(CELL - 4);
+    }
   });
 
   it.each(DRAWINGS)('$name has only colors of its palette, in even rows', (one) => {

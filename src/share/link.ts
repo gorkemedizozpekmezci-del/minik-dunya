@@ -4,9 +4,12 @@ import {
   SETTING_NAMES,
   SPECIES,
   TERRAIN_KINDS,
+  WORLD_SIZES,
   cellCount,
+  forSpecies,
   type WorldSetup,
 } from '../sim/index.ts';
+import { findWorld, isWorldId, readyTerrain } from '../worlds/index.ts';
 import { decodeBytes, encodeBytes, pack, unpack } from './bytes.ts';
 import {
   countsSchema,
@@ -17,19 +20,28 @@ import {
   versionSchema,
   type Reading,
 } from './schema.ts';
+import { NEW_SETTINGS, V1 } from './v1.ts';
 
 /**
  * The start of a world in the part of an address that never leaves the browser:
  *
  *     #world=format.map.engine.size.seed.settings.animals
  *
- * It ends with a digit, because some apps leave out other characters at the end of a link.
+ * The map is all of its cells, or the name of a ready-made one. Some apps cut off long links. It ends
+ * with a digit, because some of them also leave out other characters at the end.
  */
 const START = '#world=';
-const FORMAT = 1;
+const FORMAT = 2;
 const PARTS = 7;
 /** Not even the most colorful map gets this long. */
-const MAX_LENGTH = 12_000;
+const MAX_LENGTH = 24_000;
+
+/** The start of a world that someone has shared. */
+export interface Shared {
+  setup: WorldSetup;
+  /** From an older version: the same start, but the rules have changed since then. */
+  old: boolean;
+}
 
 const setupSchema = z.strictObject({
   seed: seedSchema,
@@ -38,9 +50,17 @@ const setupSchema = z.strictObject({
   animals: countsSchema,
 });
 
+/** What a link of this version is made of. */
+const NOW = {
+  species: SPECIES,
+  settings: SETTING_NAMES,
+  sizes: Object.keys(WORLD_SIZES),
+  terrainKinds: TERRAIN_KINDS,
+};
+
 export async function writeLink(setup: WorldSetup): Promise<string> {
   const { terrain, size, seed, settings, animals } = setup;
-  const map = encodeBytes(await pack(terrain));
+  const map = findWorld(size, terrain) ?? encodeBytes(await pack(terrain));
   const parts = [
     FORMAT,
     map,
@@ -70,7 +90,7 @@ function toRecord(names: readonly string[], list = ''): Record<string, number> {
 }
 
 /** Reads the end of an address. It is `null` if that is not about a world at all. */
-export async function readLink(hash: string): Promise<Reading<WorldSetup> | null> {
+export async function readLink(hash: string): Promise<Reading<Shared> | null> {
   if (!isLink(hash)) return null;
   if (hash.length > MAX_LENGTH) return failed('large');
   const parts = hash.slice(START.length).split('.', PARTS + 1);
@@ -80,18 +100,27 @@ export async function readLink(hash: string): Promise<Reading<WorldSetup> | null
   if (parts.length !== PARTS || !versions.every(({ success }) => success)) return failed('broken');
   if ((versions[1]?.data ?? 0) > ENGINE_VERSION) return failed('newer');
 
+  const old = versions[0]?.data === V1.version;
+  // Each format was only ever written together with one engine.
+  if (versions[1]?.data !== (old ? V1.engine : ENGINE_VERSION)) return failed('broken');
+  const words = old ? V1 : NOW;
   const setup = setupSchema.safeParse({
     seed: toNumber(seed),
-    size,
-    settings: toRecord(SETTING_NAMES, settings),
-    animals: toRecord(SPECIES, animals),
+    size: (words.sizes as readonly (string | undefined)[]).includes(size) ? size : undefined,
+    settings: { ...(old && NEW_SETTINGS), ...toRecord(words.settings, settings) },
+    // Nobody was there of a species that did not exist yet.
+    animals: { ...(old && forSpecies(() => 0)), ...toRecord(words.species, animals) },
   });
-  const packed = decodeBytes(map);
-  if (!setup.success || !packed) return failed('broken');
+  if (!setup.success) return failed('broken');
   const cells = cellCount(setup.data.size);
-  const terrain = await unpack(packed, cells);
-  if (terrain?.length !== cells || terrain.some((kind) => kind >= TERRAIN_KINDS)) {
+  const terrain = !old && isWorldId(map) ? readyTerrain(map) : await readMap(map, cells);
+  if (terrain?.length !== cells || terrain.some((kind) => kind >= words.terrainKinds)) {
     return failed('broken');
   }
-  return { ok: true, value: { ...setup.data, terrain } };
+  return { ok: true, value: { setup: { ...setup.data, terrain }, old } };
+}
+
+async function readMap(code: string, cells: number): Promise<Uint8Array | null> {
+  const packed = decodeBytes(code);
+  return packed && unpack(packed, cells);
 }

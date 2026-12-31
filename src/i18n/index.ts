@@ -18,6 +18,8 @@ export interface I18n {
   language: Language;
   /** Looks up a message and fills in its `{placeholders}`. Numbers get the form of the language. */
   t: (key: MessageKey, params?: MessageParams) => string;
+  /** A number of days or years. */
+  count: (value: number, unit: 'day' | 'year') => string;
   /** A day and a time. */
   date: (time: number) => string;
 }
@@ -27,6 +29,8 @@ export function createI18n(language: Language): I18n {
   const dates = new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' });
   return {
     language,
+    count: (value, unit) =>
+      new Intl.NumberFormat(language, { style: 'unit', unit, unitDisplay: 'long' }).format(value),
     date: (time) => dates.format(time),
     t: (key, params = {}) =>
       catalogs[language][key].replace(/\{(\w+)\}/g, (placeholder, name: string) => {

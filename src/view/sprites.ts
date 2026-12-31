@@ -1,512 +1,28 @@
 import { PLANT_LEVELS } from '../live/frame.ts';
-import { forSpecies, type Species } from '../sim/index.ts';
-
-/**
- * All drawings of the app. A letter is a pixel in a color of the palette, a dot is nothing. Animals
- * look to the right, and stand on the lowest row.
- */
-type Drawing = readonly string[];
-type Palette = Record<string, string>;
-
-export type Pose = 'stand' | 'walk' | 'stride' | 'eat' | 'sleep';
-type Poses = Record<Pose, Drawing>;
-
-const RABBIT: Palette = {
-  b: '#a98763',
-  l: '#c2a27d',
-  d: '#7d6046',
-  k: '#2b211b',
-  w: '#f7efe2',
-  n: '#d98f86',
-};
-const FOX: Palette = {
-  o: '#d9692b',
-  l: '#ea8745',
-  e: '#ab4b1c',
-  k: '#2b1a14',
-  w: '#fbeedd',
-  d: '#4a2c20',
-};
-const DEER: Palette = {
-  t: '#b57a45',
-  l: '#cf9a62',
-  u: '#8f6033',
-  a: '#6d4b2c',
-  k: '#2b211b',
-  w: '#f3e3c8',
-  n: '#3a2a20',
-};
-const WOLF: Palette = {
-  g: '#868d96',
-  l: '#a5acb3',
-  e: '#5b626c',
-  k: '#1f2226',
-  w: '#e9ebec',
-  d: '#3c4149',
-};
-
-interface AnimalArt {
-  palette: Palette;
-  adult: Poses;
-  young: Poses;
-}
-
-const ANIMALS: Record<Species, AnimalArt> = {
-  rabbit: {
-    palette: RABBIT,
-    adult: {
-      stand: [
-        '.......b.d..',
-        '.......bnd..',
-        '.......bnd..',
-        '.......bbbb.',
-        '..lll..bbkbn',
-        '.lbbbbbbbbb.',
-        '.bbbbbbbbw..',
-        'wbbdbbbbbw..',
-        'wbbbdbbbb...',
-        '.dddd..dd...',
-      ],
-      walk: [
-        '.......dd...',
-        '......bbb...',
-        '..llll..bbb.',
-        '.lbbbbbbbkbn',
-        'wbbbbbbbbbb.',
-        'wbbbbbbbww..',
-        '.dbbbbbb....',
-        '.dd...dd....',
-      ],
-      stride: [
-        '......dd....',
-        '.....bbbb...',
-        '..lllll.bbb.',
-        '.lbbbbbbbkbn',
-        'wbbbbbbbbbb.',
-        '.bbbbbbbww..',
-        'dd......dd..',
-        'd........dd.',
-        '............',
-      ],
-      eat: [
-        '..llll......',
-        '.lbbbbb.dd..',
-        '.bbbbbbbbbb.',
-        'wbbdbbbbbkb.',
-        'wbbbdbbbbbbn',
-        '.dddd..dd...',
-      ],
-      sleep: ['..lllll.....', '.lbbbbbbdd..', 'wbbbbbbbbbb.', 'wbbdbbbbbdbn', '.ddddddddd..'],
-    },
-    young: {
-      stand: ['....b.d', '....bbb', '.ll.bkn', 'wbbbbb.', '.bbbbw.', '.dd.d..'],
-      walk: ['....dd.', '.lllbb.', 'wbbbbkn', '.bbbbb.', '.d..d..'],
-      stride: ['...dd..', '.lllbb.', 'wbbbbkn', '.bbbbb.', 'd....d.', '.......'],
-      eat: ['.ll.d..', '.bbbbb.', 'wbbbbkn', '.dd.d..'],
-      sleep: ['.llld..', 'wbbbbb.', '.ddddd.'],
-    },
-  },
-  deer: {
-    palette: DEER,
-    adult: {
-      stand: [
-        '............a...a.',
-        '.............a.a..',
-        '..............ta..',
-        '............utttt.',
-        '.............ttkt.',
-        '.............ttttn',
-        '............ttw...',
-        '.lllllllltttttw...',
-        'wtltltlttttttt....',
-        'wttttttttttttt....',
-        '.ttttttttttttw....',
-        '.uwwtttttttuw.....',
-        '.uu..u...uu.u.....',
-        '.t...u...t..u.....',
-        '.t...u...t..u.....',
-        '.t...u...t..u.....',
-        '.k...k...k..k.....',
-      ],
-      walk: [
-        '............a...a.',
-        '.............a.a..',
-        '..............ta..',
-        '............utttt.',
-        '.............ttkt.',
-        '.............ttttn',
-        '............ttw...',
-        '.lllllllltttttw...',
-        'wtltltlttttttt....',
-        'wttttttttttttt....',
-        '.ttttttttttttw....',
-        '.uwwtttttttuw.....',
-        '.uu.uu....u.tu....',
-        '.t...u....u..t....',
-        't.....u..u...t....',
-        't.....u..u....t...',
-        'k.....k..k....k...',
-      ],
-      stride: [
-        '..............a..a.',
-        '..............a.a..',
-        '...............ta..',
-        '.............utttt.',
-        '..............ttkt.',
-        '.............tttttn',
-        '..lllllllltttttw...',
-        'wtltltlttttttt.....',
-        'wtttttttttttt......',
-        '.tttttttttttw......',
-        '.uwttttttttuw......',
-        '.tu.......uut......',
-        'tu.........uutt....',
-        't...........uu.tt..',
-        'k.............k.k..',
-      ],
-      eat: [
-        '.lllllllltt.......',
-        'wtltltltttttt.....',
-        'wtttttttttttt.....',
-        '.tttttttttttttt...',
-        '.uwwttttttttttt...',
-        '.uu..u...uuttttt..',
-        '.t...u...t.utttta.',
-        '.t...u...t.ut.tkta',
-        '.t...u...t..u.ttt.',
-        '.k...k...k..k..tn.',
-      ],
-      sleep: [
-        '...........a..a.',
-        '...........a.a..',
-        '............ta..',
-        '..........utttt.',
-        '...llllll..ttktn',
-        '..lltltltttttt..',
-        '.wttttttttttw...',
-        '.wttttttttttt...',
-        '..uutttttttuuk..',
-        '...kuuuukuuu....',
-      ],
-    },
-    young: {
-      stand: [
-        '........u.t.',
-        '........ttt.',
-        '........tktn',
-        '.lllll.tt...',
-        'wtwtwtttt...',
-        '.tttttttw...',
-        '.uttttut....',
-        '.t.u..tu....',
-        '.t.u..tu....',
-        '.k.k..kk....',
-      ],
-      walk: [
-        '........u.t.',
-        '........ttt.',
-        '........tktn',
-        '.lllll.tt...',
-        'wtwtwtttt...',
-        '.tttttttw...',
-        '.uttttut....',
-        '.tu..u.t....',
-        't..u.u..t...',
-        'k..k.k..k...',
-      ],
-      stride: [
-        '.........u.t.',
-        '.........ttt.',
-        '..lllll..tktn',
-        'wtwtwttttt...',
-        '.ttttttttw...',
-        '.utttttut....',
-        'tu.....utt...',
-        'k........kk..',
-      ],
-      eat: [
-        '.lllll.....',
-        'wtwtwttt...',
-        '.tttttttt..',
-        '.uttttuttt.',
-        '.t.u..tutkt',
-        '.t.u..tu.tn',
-        '.k.k..kk...',
-      ],
-      sleep: ['.......u.t.', '..llll.tttt', '.wtwtwttktn', '.tttttttt..', '..uukkuuk..'],
-    },
-  },
-  fox: {
-    palette: FOX,
-    adult: {
-      stand: [
-        '...........e..e.',
-        '...........oe.oe',
-        '...........ooooo',
-        'lo........lookok',
-        'wooo.lllllloooww',
-        '.wooooooooooowk.',
-        '...ooooooooow...',
-        '...eoooooooo....',
-        '...ee.....oe....',
-        '...d.d...d.d....',
-        '...d.d...d.d....',
-      ],
-      walk: [
-        '...........e..e.',
-        '...........oe.oe',
-        '...........ooooo',
-        'lo........lookok',
-        'wooo.lllllloooww',
-        '.wooooooooooowk.',
-        '...ooooooooow...',
-        '...eoooooooo....',
-        '...ee.....oe....',
-        '....dd...dd.....',
-        '....d.d..d.d....',
-      ],
-      stride: [
-        '...........e..e.',
-        '...........oe.oe',
-        '...........ooooo',
-        'llo.......lookok',
-        'wwooolllllloooww',
-        '..ooooooooooowk.',
-        '...ooooooooow...',
-        '..eeoooooooo....',
-        '..dd......ooe...',
-        '.d..d....d...d..',
-        'd....d..d.....d.',
-      ],
-      eat: [
-        'lo..............',
-        'wooo.lllll......',
-        '.wooooooooo.e..e',
-        '...oooooooooe.oe',
-        '...eooooooooooo.',
-        '...ee.....ookok.',
-        '...d.d...d.ooww.',
-        '...d.d...d..wk..',
-      ],
-      sleep: [
-        '...llllll.......',
-        '..looooooo..e..e',
-        '.ooooooooooooeoo',
-        '.oooooooooooooo.',
-        '.wwoooooooododw.',
-        '..wwwooooooowwk.',
-      ],
-    },
-    young: {
-      stand: ['.......e.e', 'l......ooo', 'wo.lllokok', '.woooooowk', '..eooooo..', '..d.d.d.d.'],
-      walk: ['.......e.e', 'l......ooo', 'wo.lllokok', '.woooooowk', '..eooooo..', '...dd..dd.'],
-      stride: ['.......e.e', 'll.....ooo', 'wwolllokok', '..oooooowk', '..eooooo..', '.d.d..d..d'],
-      eat: ['l..lll....', 'wooooooe.e', '..eooooooo', '..d.d.okok', '..d.d.d.wk'],
-      sleep: ['..lllle.e.', '.ooooooooo', '.wwoooodow', '..wwwooww.'],
-    },
-  },
-  wolf: {
-    palette: WOLF,
-    adult: {
-      stand: [
-        '.............e..e..',
-        '.............ge.ge.',
-        '.............ggggg.',
-        '............ggkgkg.',
-        'eg....lllllgggggwwk',
-        'egg.llggggggggwww..',
-        '.gggggggggggggww...',
-        '..eggggggggggww....',
-        '...ggggggggggw.....',
-        '...ggewwwwwggg.....',
-        '...ge......eg......',
-        '...g.e....g.e......',
-        '...g.e....g.e......',
-        '...w.w....w.w......',
-      ],
-      walk: [
-        '.............e..e..',
-        '.............ge.ge.',
-        '.............ggggg.',
-        '............ggkgkg.',
-        'eg....lllllgggggwwk',
-        'egg.llggggggggwww..',
-        '.gggggggggggggww...',
-        '..eggggggggggww....',
-        '...ggggggggggw.....',
-        '...ggewwwwwggg.....',
-        '...gee.....eeg.....',
-        '..g..e....e..g.....',
-        '..g...e...e..g.....',
-        '..w...w..w...w.....',
-      ],
-      stride: [
-        '..............e..e..',
-        '..............ge.ge.',
-        '..............ggggg.',
-        '.............ggkgkg.',
-        '......llllllgggggwwk',
-        'egggllggggggggwww...',
-        'eegggggggggggggw....',
-        '...ggggggggggww.....',
-        '...gggggggggww......',
-        '..gge.wwwwweggg.....',
-        '.gg.........ee.gg...',
-        'gg...........ee.gg..',
-        'w..............w.w..',
-      ],
-      eat: [
-        'eg....lllll........',
-        'egg.lllgggggg......',
-        '.ggggggggggggg.....',
-        '..eggggggggggge..e.',
-        '...gggggggggggge.ge',
-        '...ggewwwwggggggggg',
-        '...ge......eggkgkg.',
-        '...g.e....g.ggggww.',
-        '...g.e....g..ewwk..',
-        '...w.w....w.w......',
-      ],
-      sleep: [
-        '...lllllll........',
-        '..lggggggggg.e..e.',
-        '.gggggggggggggeggg',
-        '.gggggggggggggggg.',
-        '.eggggggggggdgdgg.',
-        '.eeeggggggggggwwk.',
-        '..wweeeeeeeewww...',
-      ],
-    },
-    young: {
-      stand: [
-        '........e.e.',
-        '........ggg.',
-        'g......gkgk.',
-        'eg.lllggggwk',
-        '.egggggggw..',
-        '..ggggggg...',
-        '..eg...eg...',
-        '..w.w..w.w..',
-      ],
-      walk: [
-        '........e.e.',
-        '........ggg.',
-        'g......gkgk.',
-        'eg.lllggggwk',
-        '.egggggggw..',
-        '..ggggggg...',
-        '..ge...ge...',
-        '.w..w.w..w..',
-      ],
-      stride: [
-        '........e.e.',
-        '........ggg.',
-        '.......gkgk.',
-        'eegllllgggwk',
-        '..gggggggw..',
-        '..ggggggg...',
-        '.ge.....eg..',
-        'w.........w.',
-      ],
-      eat: [
-        'g..lll.....',
-        'egggggg.e.e',
-        '..ggggggggg',
-        '..eg..ggkgk',
-        '..g.e.gegww',
-        '..w.w.w..k.',
-      ],
-      sleep: ['...llll.e.e.', '.ggggggggggg', '.ggggggdgdg.', '.eegggggwwk.', '..wweeeww...'],
-    },
-  },
-};
-
-const LEAVES: Palette = { h: '#79b465', g: '#4c9150', s: '#2f6b40', t: '#7a5535', u: '#5b3d27' };
-const NEEDLES: Palette = { ...LEAVES, h: '#4f8f63', g: '#357350', s: '#22523b' };
-const STONE: Palette = { h: '#c9c6bd', g: '#a5a298', s: '#7c7a73' };
-
-const BROADLEAF: Drawing = [
-  '.....gggggg.....',
-  '...gghhhhggg....',
-  '..ghhhhhggggg...',
-  '..ghhhgggggggs..',
-  '.gghhgggggggggs.',
-  '.ggggggghhggggs.',
-  '.gggggghhhgggss.',
-  '.ggggggghggggss.',
-  '.sggggggggggsss.',
-  '..sgggggggssss..',
-  '...ssggsssssss..',
-  '....sssssssss...',
-  '......stus......',
-  '.......tu.......',
-  '.......tu.......',
-  '......ttuu......',
-];
-const CONIFER: Drawing = [
-  '.......hg.......',
-  '......hggs......',
-  '......hggs......',
-  '.....hhgggs.....',
-  '....hhggggss....',
-  '.....hhgggs.....',
-  '....hhggggss....',
-  '...hhggggggss...',
-  '....hhggggss....',
-  '...hhggggggss...',
-  '..hhggggggggss..',
-  '...hhggggggss...',
-  '..hhggggggggss..',
-  '.hhgggggggggsss.',
-  '..ssssssssssss..',
-  '.......tu.......',
-  '.......tu.......',
-];
-const BUSH: Drawing = [
-  '....hhgg....',
-  '..hhhgggg...',
-  '.hhggggghgg.',
-  'hhgggghhgggs',
-  'ggghggggggss',
-  'gggggggghgss',
-  '.sggsggggss.',
-  '..ssssssss..',
-];
-const BERRY = '#b3284e';
-/** Where the berries hang. The more there are, the more of these are shown. */
-const BERRIES = [
-  [3, 2],
-  [8, 4],
-  [2, 5],
-  [6, 3],
-  [5, 6],
-  [9, 2],
-  [1, 3],
-  [8, 6],
-] as const;
-const BOULDER: Drawing = [
-  '....hhhhh.....',
-  '..hhhhhggg....',
-  '.hhhhggggggs..',
-  '.hhgggggggss..',
-  'hhggggggggsss.',
-  'ggggggggsssss.',
-  '.sssssssssss..',
-];
-/** What a fire leaves of a tree. */
-const STUMP: Drawing = [
-  '....c.....',
-  '....cc..c.',
-  '.c..cd.cc.',
-  '.cc.cd.c..',
-  '..cccdcc..',
-  '....cdd...',
-  '....cd....',
-  '....cd....',
-  '....cd....',
-  '...ccdd...',
-];
-const COAL: Palette = { c: '#3a332f', d: '#544a43' };
+import { GENES, forSpecies, type Genes, type Species } from '../sim/index.ts';
+import { ANIMALS, POSES, dressPoses, type Pose } from './animals.ts';
+import type { Drawing, Palette } from './art.ts';
+import { USUAL, coatIndex, eachCoat, furColors } from './coats.ts';
+import { LEAVES as LEAF_COLORS, type Leaves } from './dress.ts';
+import {
+  BIRCH_LEAVES,
+  BROADLEAVES,
+  BUSHES,
+  BARK,
+  COAL,
+  CONIFERS,
+  GOLDEN,
+  LEAVES,
+  RED,
+  NEEDLES,
+  ROCKS,
+  SEEDLINGS,
+  STONE,
+  LOG,
+  STUMP,
+  type Broadleaf,
+  type Conifer,
+} from './plants.ts';
 
 /** They only differ in their shape. Their light stays the same, so that a fire never flashes. */
 const FLAMES: readonly Drawing[] = [
@@ -539,7 +55,7 @@ const EMBERS: Palette = { r: '#d9481f', o: '#f08a28', y: '#fbd05a' };
 const SMOKE: Drawing = ['..mmm...', '.mmmmmm.', 'mmmmmmmm', '.mmmmmm.', '...mm...'];
 const ASH: Palette = { m: '#5d5a58' };
 
-function paint(drawing: Drawing, palette: Palette, mirrored = false): HTMLCanvasElement {
+function paint(drawing: Drawing, palette: Palette): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(...drawing.map((row) => row.length));
   canvas.height = drawing.length;
@@ -549,7 +65,7 @@ function paint(drawing: Drawing, palette: Palette, mirrored = false): HTMLCanvas
       const color = palette[letter];
       if (!context || color === undefined) return;
       context.fillStyle = color;
-      context.fillRect(mirrored ? canvas.width - 1 - x : x, y, 1, 1);
+      context.fillRect(x, y, 1, 1);
     });
   });
   return canvas;
@@ -561,19 +77,53 @@ export interface Sprite {
   y: number;
   width: number;
   height: number;
+  /** How far the wind moves its top: from 0, which is not at all, to 3. */
+  sway: number;
+  /** Whether left and right change places. */
+  mirrored: boolean;
 }
+
+export interface Plants {
+  trees: Record<Broadleaf, Record<Leaves, Sprite>>;
+  /** Trees that have just come up. */
+  seedlings: { broad: Record<Leaves, Sprite>; conifer: Sprite };
+  conifers: Record<Conifer, Sprite>;
+  rocks: readonly Sprite[];
+  burnt: Sprite;
+  fallen: Sprite;
+  /** Each kind from one without berries to one that is full of them. */
+  bushes: readonly (readonly Sprite[])[];
+}
+
+/** All that makes a difference for how an animal looks. */
+export interface Dressed extends Readonly<Genes> {
+  species: Species;
+  adult: boolean;
+}
+/** An adult as most of them are. */
+export const typical = (species: Species): Dressed => ({ species, adult: true, ...USUAL });
 
 export interface Sprites {
   /** All drawings are on this one canvas. That makes it much faster to draw hundreds of them. */
   atlas: HTMLCanvasElement;
-  animal: (species: Species, adult: boolean, pose: Pose, facing: 1 | -1) => Sprite;
-  trees: readonly [Sprite, Sprite];
-  rock: Sprite;
-  burnt: Sprite;
+  animal: (
+    who: Dressed,
+    pose: Pose,
+    facing: 1 | -1,
+    /** One of the pictures of the pose. */
+    picture?: number,
+  ) => Sprite;
+  /** What stands on the ground, also with snow on it. */
+  plants: Record<'plain' | 'snowy', Plants>;
   flames: readonly Sprite[];
   smoke: Sprite;
-  /** From one without berries to one that is full of them. */
-  bushes: readonly Sprite[];
+  /** The slices of a tornado, from its foot upwards. */
+  funnel: readonly Sprite[];
+  /** The light of a bolt, and the bolt itself. */
+  light: Sprite;
+  bolt: Sprite;
+  /** All white, for boxes of any color up to its size. */
+  white: Sprite;
   /** Below an animal, by its size. */
   shadow: (species: Species, adult: boolean) => Sprite;
 }
@@ -582,9 +132,18 @@ const SHADOW: Palette = { s: 'rgb(35 50 35 / 0.24)' };
 /** For an adult and for a young one. */
 const SHADOW_WIDTHS: Record<Species, readonly [number, number]> = {
   rabbit: [9, 6],
+  squirrel: [8, 5],
   deer: [14, 9],
+  boar: [15, 8],
   fox: [13, 8],
   wolf: [15, 9],
+  bear: [19, 11],
+  songbird: [6, 5],
+  hawk: [11, 7],
+  owl: [10, 6],
+  fish: [7, 5],
+  duck: [11, 6],
+  frog: [8, 5],
 };
 const shadowOf = (width: number): Drawing => [
   `..${'s'.repeat(width - 4)}..`,
@@ -605,26 +164,155 @@ function plant(drawing: Drawing, palette: Palette, width: number): HTMLCanvasEle
   return canvas;
 }
 
-const ATLAS_SIZE = 256;
+/** Snow, and its edge, which stands out from a white ground. */
+const SNOW: Palette = { Y: '#f8fbfd', Z: '#a9bfd0' };
+/** Puts snow on all that can be seen from above. */
+function putSnow(drawing: Drawing): Drawing {
+  const isEmpty = (x: number, y: number) => (drawing[y]?.[x] ?? '.') === '.';
+  return drawing.map((row, y) =>
+    Array.from(row, (color, x) => {
+      if (color === '.') return color;
+      if (isEmpty(x, y - 1)) return 'Z';
+      // Light parts are on top.
+      return isEmpty(x, y - 2) || color === 'j' ? 'Y' : color;
+    }).join(''),
+  );
+}
 
-/** Puts drawings next to each other, row by row. */
+/** How wide a tornado is, from its foot upwards. */
+const SLICES = [9, 10, 12, 14, 17, 20, 24, 29, 35, 42, 50] as const;
+
+/** A flat ellipse, lighter on the left and with a darker edge. */
+function paintSlice(width: number): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  const height = Math.max(8, Math.round(width * 0.42));
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d');
+  for (let y = 0; context && y < height; y++) {
+    const half = Math.round((width / 2) * Math.sqrt(1 - ((y + 0.5) / (height / 2) - 1) ** 2));
+    const left = Math.floor(width / 2) - half;
+    for (const [color, start, end] of [
+      ['#7d776d', 0, 1],
+      ['#aba599', 0.06, 0.94],
+      ['#c6c0b3', 0.14, 0.5],
+    ] as const) {
+      const from = left + Math.round(half * 2 * start);
+      context.fillStyle = color;
+      context.fillRect(from, y, left + Math.round(half * 2 * end) - from, 1);
+    }
+  }
+  return canvas;
+}
+
+/** A soft light without any edge. */
+function paintLight(width: number, height: number): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d');
+  if (!context) return canvas;
+  const light = context.createRadialGradient(0, 0, 0, 0, 0, 1);
+  light.addColorStop(0, 'rgb(255 244 205 / 0.85)');
+  light.addColorStop(0.45, 'rgb(255 240 200 / 0.3)');
+  light.addColorStop(1, 'rgb(255 240 200 / 0)');
+  context.translate(width / 2, height / 2);
+  context.scale(width / 2, height / 2);
+  context.fillStyle = light;
+  context.fillRect(-1, -1, 2, 2);
+  return canvas;
+}
+
+/** It comes down in some bends, and has one branch. */
+function paintBolt(width: number, height: number): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d');
+  if (!context) return canvas;
+  const bends = [19, 14, 18, 10, 15, 9, 13] as const;
+  const part = (height - 1) / (bends.length - 1);
+  const line = (from: number, to: number, start: number, end: number, thick: number) => {
+    for (let y = Math.round(start); y <= end; y++) {
+      const x = Math.round(from + ((to - from) * (y - start)) / (end - start));
+      context.fillStyle = '#ffe9a3';
+      context.fillRect(x - 1, y, thick + 1, 1);
+      context.fillStyle = '#fffdf2';
+      context.fillRect(x, y, thick - 1, 1);
+    }
+  };
+  line(18, 24, part * 2, part * 3.4, 1);
+  bends.slice(1).forEach((to, index) => {
+    line(bends[index] ?? to, to, index * part, (index + 1) * part, 2);
+  });
+  return canvas;
+}
+
+/** Every phone can take pictures of this size. */
+const [ATLAS_WIDTH, ATLAS_HEIGHT] = [1024, 2048];
+
+/** The color as a number, in the order of the bytes of an image. */
+function toPixel(color: string): number {
+  const value = Number.parseInt(color.slice(1), 16);
+  return ((255 << 24) | ((value & 255) << 16) | (value & 0xff00) | (value >> 16)) >>> 0;
+}
+
+/**
+ * Puts drawings next to each other, row by row. Animals come first and are written pixel by pixel:
+ * there are thousands of them, because of their genes.
+ */
 function createAtlas() {
   const atlas = document.createElement('canvas');
-  atlas.width = ATLAS_SIZE;
-  atlas.height = ATLAS_SIZE;
+  atlas.width = ATLAS_WIDTH;
+  atlas.height = ATLAS_HEIGHT;
   const context = atlas.getContext('2d');
+  const image = new ImageData(ATLAS_WIDTH, ATLAS_HEIGHT);
+  const pixels = new Uint32Array(image.data.buffer);
   let [x, y, rowHeight] = [0, 0, 0];
-  const add = (drawing: HTMLCanvasElement): Sprite => {
-    const { width, height } = drawing;
-    if (x + width > ATLAS_SIZE) [x, y, rowHeight] = [0, y + rowHeight + 1, 0];
-    if (y + height > ATLAS_SIZE) throw new Error('The atlas is too small');
-    context?.drawImage(drawing, x, y);
-    const sprite = { x, y, width, height };
+  const place = (width: number, height: number, sway: number): Sprite => {
+    if (x + width > ATLAS_WIDTH) [x, y, rowHeight] = [0, y + rowHeight + 1, 0];
+    if (y + height > ATLAS_HEIGHT) throw new Error('The atlas is too small');
+    const sprite = { x, y, width, height, sway, mirrored: false };
     x += width + 1;
     rowHeight = Math.max(rowHeight, height);
     return sprite;
   };
-  return { atlas, add };
+  /** `colors` are the pixels for each letter, by its code. Nothing is where it is 0. */
+  const write = (drawing: Drawing, colors: Uint32Array) => {
+    const sprite = place(drawing[0]?.length ?? 0, drawing.length, 0);
+    const { width } = sprite;
+    drawing.forEach((row, line) => {
+      const start = (sprite.y + line) * ATLAS_WIDTH + sprite.x;
+      for (let column = 0; column < width; column++) {
+        pixels[start + column] = colors[row.charCodeAt(column)] ?? 0;
+      }
+    });
+    return sprite;
+  };
+  /** To be called after the last animal. */
+  const finish = () => context?.putImageData(image, 0, 0);
+  const add = (drawing: HTMLCanvasElement, sway = 0): Sprite => {
+    const sprite = place(drawing.width, drawing.height, sway);
+    context?.drawImage(drawing, sprite.x, sprite.y);
+    return sprite;
+  };
+  return { atlas, write, finish, add };
+}
+
+type Pictures = Record<Pose, { left: Sprite; right: Sprite }[]>;
+
+let mirror: HTMLCanvasElement | undefined;
+/** The atlas as in a mirror, for a canvas that cannot turn a sprite around while it draws. */
+export function getMirror(): HTMLCanvasElement {
+  if (mirror) return mirror;
+  const { atlas } = getSprites();
+  mirror = document.createElement('canvas');
+  mirror.width = atlas.width;
+  mirror.height = atlas.height;
+  const context = mirror.getContext('2d');
+  context?.scale(-1, 1);
+  context?.drawImage(atlas, -atlas.width, 0);
+  return mirror;
 }
 
 let shared: Sprites | undefined;
@@ -635,41 +323,134 @@ export function getSprites(): Sprites {
 
 /** Paints every drawing at its real size. */
 function createSprites(): Sprites {
-  const { atlas, add } = createAtlas();
-  const paintAll = (poses: Poses, palette: Palette) =>
-    Object.fromEntries(
-      Object.entries(poses).map(([pose, drawing]) => [
-        pose,
-        { right: add(paint(drawing, palette)), left: add(paint(drawing, palette, true)) },
-      ]),
-    ) as Record<Pose, { left: Sprite; right: Sprite }>;
-  const animals = forSpecies((species) => {
-    const { palette, adult, young } = ANIMALS[species];
-    return { adult: paintAll(adult, palette), young: paintAll(young, palette) };
-  });
+  const { atlas, write, finish, add } = createAtlas();
+  const dress = (species: Species, adult: boolean): Pictures[] => {
+    const all: Pictures[] = [];
+    const palettes = Array.from({ length: GENES.shade }, (_, shade) => {
+      const colors = furColors(species, ANIMALS[species].palette, shade);
+      const pixels = new Uint32Array(128);
+      for (const [letter, color] of Object.entries(colors)) {
+        pixels[letter.charCodeAt(0)] = toPixel(color);
+      }
+      return pixels;
+    });
+    // They are the same in every shade.
+    const drawings = new Map<string, ReturnType<typeof dressPoses>>();
+    eachCoat(({ shade, pattern, build }, index) => {
+      // The young all have the same size.
+      const same = adult ? undefined : all[coatIndex({ shade, pattern, build: 0 })];
+      if (same) {
+        all[index] = same;
+        return;
+      }
+      const colors = palettes[shade] as Uint32Array;
+      const cut = `${pattern} ${build}`;
+      const poses = drawings.get(cut) ?? dressPoses(species, adult, pattern, build);
+      drawings.set(cut, poses);
+      // Some pictures are there more than once.
+      const known = new Map<string, { left: Sprite; right: Sprite }>();
+      all[index] = Object.fromEntries(
+        POSES.map((pose) => [
+          pose,
+          poses[pose].map((drawing) => {
+            const key = drawing.join();
+            const before = known.get(key);
+            if (before) return before;
+            const right = write(drawing, colors);
+            const sprites = { right, left: { ...right, mirrored: true } };
+            known.set(key, sprites);
+            return sprites;
+          }),
+        ]),
+      ) as Pictures;
+    });
+    return all;
+  };
+  const animals = forSpecies((species) => ({
+    adult: dress(species, true),
+    young: dress(species, false),
+  }));
+  finish();
   const shadows = forSpecies((species) => ({
     adult: add(paint(shadowOf(SHADOW_WIDTHS[species][0]), SHADOW)),
     young: add(paint(shadowOf(SHADOW_WIDTHS[species][1]), SHADOW)),
   }));
+  const plants = (snowy: boolean): Plants => {
+    const put = (drawing: Drawing, palette: Palette, width: number) =>
+      snowy
+        ? plant(putSnow(drawing), { ...palette, ...SNOW }, width)
+        : plant(drawing, palette, width);
+    const palettesOf = (light: boolean): Record<Leaves, Palette> => ({
+      green: light ? BIRCH_LEAVES : LEAVES,
+      golden: GOLDEN,
+      red: light ? GOLDEN : RED,
+      bare: LEAVES,
+    });
+    const tree = ({ full, bare, width, light }: (typeof BROADLEAVES)[Broadleaf]) => {
+      const palettes = palettesOf(light);
+      return Object.fromEntries(
+        LEAF_COLORS.map((leaves) => {
+          const isBare = leaves === 'bare';
+          return [leaves, add(put(isBare ? bare : full, palettes[leaves], width), isBare ? 1 : 3)];
+        }),
+      ) as Record<Leaves, Sprite>;
+    };
+    const seedling = (light: boolean) => {
+      const palettes = palettesOf(light);
+      const { bare, ...full } = palettes;
+      const sprites = Object.fromEntries(
+        Object.entries(full).map(([leaves, palette]) => [
+          leaves,
+          add(put(SEEDLINGS.broad, palette, 6), 1),
+        ]),
+      ) as Record<Exclude<Leaves, 'bare'>, Sprite>;
+      // Only a twig is left in winter.
+      const twig = SEEDLINGS.broad.map((row) => row.replace(/[jhgsv]/g, '.'));
+      return { ...sprites, bare: add(put(twig, bare, 6), 1) };
+    };
+    const { oak, linden, birch } = BROADLEAVES;
+    const conifer = ({ drawing, palette, width }: (typeof CONIFERS)[Conifer]) =>
+      add(put(drawing, palette, width), 2);
+    const { spruce, fir, pine } = CONIFERS;
+    return {
+      trees: { oak: tree(oak), linden: tree(linden), birch: tree(birch) },
+      seedlings: {
+        broad: seedling(false),
+        conifer: add(put(SEEDLINGS.conifer, NEEDLES, 6), 1),
+      },
+      conifers: { spruce: conifer(spruce), fir: conifer(fir), pine: conifer(pine) },
+      rocks: ROCKS.map(({ drawing, width }) => add(put(drawing, STONE, width))),
+      burnt: add(put(STUMP, COAL, 8)),
+      fallen: add(put(LOG, BARK, 16)),
+      bushes: BUSHES.map(({ drawing, palette, berry, berries }) =>
+        Array.from({ length: PLANT_LEVELS }, (_, level) => {
+          const bush = put(drawing, palette, 12);
+          const context = bush.getContext('2d');
+          for (const [x, y] of berries.slice(0, level * 2)) {
+            if (!context) break;
+            context.fillStyle = berry;
+            context.fillRect(x, y, 1, 1);
+          }
+          return add(bush, 1);
+        }),
+      ),
+    };
+  };
   return {
     atlas,
-    animal: (species, adult, pose, facing) =>
-      animals[species][adult ? 'adult' : 'young'][pose][facing > 0 ? 'right' : 'left'],
-    trees: [add(plant(BROADLEAF, LEAVES, 12)), add(plant(CONIFER, NEEDLES, 12))],
-    rock: add(plant(BOULDER, STONE, 14)),
-    burnt: add(plant(STUMP, COAL, 8)),
+    animal: (who, pose, facing, picture = 0) => {
+      const coats = animals[who.species][who.adult ? 'adult' : 'young'];
+      const pictures = (coats[coatIndex(who)] as Pictures)[pose];
+      const { left, right } = pictures[picture % pictures.length] as (typeof pictures)[number];
+      return facing > 0 ? right : left;
+    },
+    plants: { plain: plants(false), snowy: plants(true) },
     flames: FLAMES.map((drawing) => add(paint(drawing, EMBERS))),
     smoke: add(paint(SMOKE, ASH)),
-    bushes: Array.from({ length: PLANT_LEVELS }, (_, level) => {
-      const bush = plant(BUSH, LEAVES, 12);
-      const context = bush.getContext('2d');
-      for (const [x, y] of BERRIES.slice(0, level * 2)) {
-        if (!context) break;
-        context.fillStyle = BERRY;
-        context.fillRect(x, y, 1, 1);
-      }
-      return add(bush);
-    }),
+    funnel: SLICES.map((width) => add(paintSlice(width))),
+    light: add(paintLight(112, 72)),
+    bolt: add(paintBolt(26, 72)),
+    white: add(paint(Array<string>(8).fill('w'.repeat(8)), { w: '#ffffff' })),
     shadow: (species, adult) => shadows[species][adult ? 'adult' : 'young'],
   };
 }
@@ -678,18 +459,38 @@ function createSprites(): Sprites {
 export const DRAWINGS: readonly { name: string; drawing: Drawing; palette: Palette }[] = [
   ...Object.entries(ANIMALS).flatMap(([species, { palette, ...ages }]) =>
     Object.entries(ages).flatMap(([age, poses]) =>
-      Object.entries(poses).map(([pose, drawing]) => ({
-        name: `${species} ${age} ${pose}`,
-        drawing,
-        palette,
-      })),
+      POSES.flatMap((pose) =>
+        poses[pose].map((drawing, picture) => ({
+          name: `${species} ${age} ${pose} ${String(picture)}`,
+          drawing,
+          palette,
+        })),
+      ),
     ),
   ),
-  { name: 'broadleaf', drawing: BROADLEAF, palette: LEAVES },
-  { name: 'conifer', drawing: CONIFER, palette: NEEDLES },
-  { name: 'bush', drawing: BUSH, palette: LEAVES },
-  { name: 'boulder', drawing: BOULDER, palette: STONE },
+  ...Object.entries(BROADLEAVES).flatMap(([name, { full, bare }]) => [
+    { name: `tree ${name}`, drawing: full, palette: LEAVES },
+    { name: `bare tree ${name}`, drawing: bare, palette: LEAVES },
+  ]),
+  ...Object.entries(CONIFERS).map(([name, { drawing, palette }]) => ({
+    name: `tree ${name}`,
+    drawing,
+    palette,
+  })),
+  ...BUSHES.map(({ drawing, palette }, index) => ({
+    name: `bush ${String(index)}`,
+    drawing,
+    palette,
+  })),
+  ...ROCKS.map(({ drawing }, index) => ({
+    name: `rock ${String(index)}`,
+    drawing,
+    palette: STONE,
+  })),
+  { name: 'seedling', drawing: SEEDLINGS.broad, palette: LEAVES },
+  { name: 'seedling conifer', drawing: SEEDLINGS.conifer, palette: NEEDLES },
   { name: 'stump', drawing: STUMP, palette: COAL },
+  { name: 'log', drawing: LOG, palette: BARK },
   ...FLAMES.map((drawing, index) => ({ name: `flame ${index}`, drawing, palette: EMBERS })),
   { name: 'smoke', drawing: SMOKE, palette: ASH },
 ];

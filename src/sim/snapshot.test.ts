@@ -14,9 +14,10 @@ import {
   stepWorld,
   takeSnapshot,
   type Animal,
+  type Disaster,
   type Snapshot,
 } from './index.ts';
-import { anyActions, anySetup, at, findFaults, makeSetup } from './testing.ts';
+import { animals, anyActions, anySetup, at, findFaults, makeSetup } from './testing.ts';
 
 function snapshotAt(tick: number): Snapshot {
   const world = createWorld(makeSetup());
@@ -64,6 +65,19 @@ describe('a snapshot', () => {
         index === 0 ? { ...animal, ...changes } : animal,
       ),
     });
+    const storm: Disaster = {
+      kind: 'storm',
+      at: 0,
+      since: 290,
+      until: 890,
+      mark: 0,
+      marked: 290,
+      passed: 0,
+      count: 0,
+    };
+    const flood: Disaster = { ...storm, kind: 'flood', until: 1190 };
+    expect(isSound({ ...good, disaster: storm, cracks: cells(good.cracks, 0, 100) })).toBe(true);
+    expect(isSound({ ...good, disaster: flood, flood: cells(good.flood, 0, 1) })).toBe(true);
     const wrong: Record<string, Partial<Snapshot>> = {
       'another size': { size: 'medium' },
       'a map that is too short': { terrain: good.terrain.slice(1) },
@@ -74,18 +88,45 @@ describe('a snapshot', () => {
       'no next id': { nextId: 0 },
       'weather without an end': { weatherEnds: 1_000_000 },
       'a loss in the future': { missingSince: { ...good.missingSince, wolf: 301 } },
-      'unknown ground': { terrain: cells(good.terrain, 0, 7) },
+      'wind from nowhere': { windDirection: 8 },
+      'too much wind': { windStrength: 4 },
+      'more than wet': { moisture: 1001 },
+      'less than no snow': { snow: -1 },
+      'ice on the land': { ice: cells(good.ice, 0, 1) },
+      'ice that is too thick': { ice: cells(good.ice, pond, 2) },
+      'an animal on ice without a way to the land': {
+        ice: cells(good.ice, at(31, 19), 1),
+        ...first({ at: at(31, 19), from: at(31, 19) }),
+      },
+      'unknown ground': { terrain: cells(good.terrain, 0, 8) },
       'too much grass': { plants: cells(good.plants, 0, 101) },
-      'grass in the water': { plants: cells(good.plants, pond, 1) },
+      'too much in the water': { plants: cells(good.plants, pond, 101) },
+      'grass on a rock': { terrain: cells(good.terrain, 0, Terrain.rock) },
       'embers without a fire': { embers: cells(good.embers, 0, 1) },
       'burning water': { fire: cells(good.fire, pond, 5), blaze: { at: 0, burnt: 1 } },
       'a fire that nobody knows': { fire: cells(good.fire, 0, 5) },
       'a fire that is not there': { blaze: { at: 0, burnt: 1 } },
       'a fire from outside': { fire: cells(good.fire, 0, 5), blaze: { at: -1, burnt: 1 } },
+      'a disaster outside': { disaster: { ...storm, at: good.terrain.length } },
+      'a disaster from the future': { disaster: { ...storm, since: 301 } },
+      'a disaster without an end': { disaster: { ...storm, until: 1_000_000 } },
+      'a flood without a disaster': { flood: cells(good.flood, 0, 1) },
+      'a flood on the water': { disaster: flood, flood: cells(good.flood, pond, 1) },
+      'a flood that is too deep': { disaster: flood, flood: cells(good.flood, 0, 2) },
+      'a crack in the water': { cracks: cells(good.cracks, pond, 1) },
+      'a crack that is too deep': { cracks: cells(good.cracks, 0, 101) },
       'a crowd': { animals: new Array<Animal>(601).fill(good.animals[0] as Animal) },
       'the same animal twice': { animals: [good.animals[0], good.animals[0]] as Animal[] },
+      'a hole in the water': { dug: cells(good.dug, pond, 1) },
+      'a hole that is too deep': { dug: cells(good.dug, 0, 101) },
+      'no holes at all': { dug: good.dug.slice(1) },
+      'a mother from the future': first({ mother: good.nextId }),
+      'a family without a beginning': first({ mother: 0, generation: 2 }),
+      'more young than there are animals': first({ young: good.nextId }),
+      'fur of no color': first({ shade: 5 }),
       'an animal from the future': first({ id: good.nextId }),
       'an animal in the water': first({ at: pond, from: pond }),
+      'a fish on the land': first({ species: 'fish' }),
       'an animal outside': first({ at: good.terrain.length }),
       'an animal from nowhere': first({ from: -1 }),
       'an animal that jumps': first({ at: 0, from: 2 }),
@@ -125,7 +166,7 @@ describe('settings', () => {
 
   it('make a difference right away', () => {
     const grass = (growth: number) => {
-      const world = createWorld(makeSetup({ animals: { rabbit: 0, deer: 0, fox: 0, wolf: 0 } }));
+      const world = createWorld(makeSetup({ animals: animals({}) }));
       applyAction(world, { kind: 'settings', settings: { ...DEFAULT_SETTINGS, growth } });
       for (let i = 0; i < 100; i++) stepWorld(world);
       return world.plants.reduce((sum, amount) => sum + amount, 0);

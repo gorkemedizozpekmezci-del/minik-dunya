@@ -8,7 +8,6 @@ import {
   type BrushSize,
 } from './actions.ts';
 import {
-  MAX_ANIMALS,
   Terrain,
   countAnimals,
   createTerrain,
@@ -51,7 +50,8 @@ describe('a brush', () => {
     const world = makeEmpty();
     use(world, 'water', [at(5, 5), at(6, 5)], 1);
     expect(kinds(world, Terrain.water).length).toBe(8 * 6 + 12);
-    expect(world.plants[at(5, 5)]).toBe(0);
+    // Something also grows in new water.
+    expect(world.plants[at(5, 5)]).toBeGreaterThan(20);
     expect(world.waterDistance[at(9, 5)]).toBe(2);
     use(world, 'sand', [at(5, 5)], 3);
     expect(world.waterDistance[at(9, 5)]).toBeGreaterThan(10);
@@ -124,7 +124,7 @@ describe('a brush', () => {
       'rabbit',
       Array.from({ length: 700 }, () => at(3, 3)),
     );
-    expect(full.animals).toHaveLength(MAX_ANIMALS);
+    expect(full.animals).toHaveLength(600);
   });
 
   it('ignores places that are not on the map', () => {
@@ -193,7 +193,7 @@ describe('an undo', () => {
     const full = makeEmpty();
     use(full, 'deer', [at(5, 5)]);
     use(full, 'remove', [at(5, 5)]);
-    for (let i = 0; i < MAX_ANIMALS; i++) addAnimal(full, 'rabbit', at(5, 5));
+    for (let i = 0; i < full.capacity; i++) addAnimal(full, 'rabbit', at(5, 5));
     undo(full);
     expect(countAnimals(full).deer).toBe(0);
   });

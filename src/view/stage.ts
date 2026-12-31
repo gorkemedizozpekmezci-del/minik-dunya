@@ -3,14 +3,27 @@ import { advanceClock } from '../live/clock.ts';
 import { record, startHistory, type HistoryState } from '../live/history.ts';
 import type { Progress } from '../live/progress.ts';
 import type { FromWorker, Speed, ToWorker } from '../live/protocol.ts';
-import { canUndo, countSpecies, frameWeather, type AnimalView } from '../live/frame.ts';
+import {
+  canUndo,
+  countSpecies,
+  frameDisaster,
+  frameTick,
+  frameWeather,
+  frameWind,
+  type AnimalView,
+  type Wind,
+} from '../live/frame.ts';
 import {
   DEFAULT_SETTINGS,
   SPECIES,
   forSpecies,
+  isNight,
+  seasonAt,
   type Brush,
   type BrushSize,
   type Cause,
+  type DisasterKind,
+  type Season,
   type Species,
   type Weather,
   type Settings,
@@ -20,11 +33,18 @@ import {
 import { cellsBetween, neighborCell } from './brush.ts';
 import { CELL, MAX_ZOOM, limitCamera, minZoom, nextZoom, snapZoom, zoomAt } from './camera.ts';
 import { Renderer } from './renderer.ts';
+import type { Surroundings } from './surroundings.ts';
 
 export type Ending = Cause | 'caught';
 
+/** Disasters that begin where the user wants them. All others are everywhere. */
+export type PlacedDisaster = Extract<DisasterKind, 'tornado' | 'quake'>;
+const PLACED: readonly string[] = ['tornado', 'quake'] satisfies PlacedDisaster[];
+export type ToolKind = Brush | PlacedDisaster;
+const isDisaster = (tool: ToolKind): tool is PlacedDisaster => PLACED.includes(tool);
+
 export interface Tool {
-  brush: Brush;
+  brush: ToolKind;
   size: BrushSize;
 }
 
@@ -41,13 +61,33 @@ export interface StageState {
   /** Whether the camera stays with the chosen animal. */
   tracking: boolean;
   weather: Weather;
+  season: Season;
+  night: boolean;
+  wind: Wind;
+  /** The disaster of now, and where it is. */
+  disaster: { kind: DisasterKind; at: number } | null;
   canUndo: boolean;
   /** What happened, from the newest to the oldest. */
   entries: readonly Entry[];
   /** Where the brush is while it is moved with the keyboard, and what is there. */
-  cursor: { at: number; kind: number; column: number; row: number } | null;
+  cursor: {
+    at: number;
+    kind: number;
+    frozen: boolean;
+    flooded: boolean;
+    column: number;
+    row: number;
+  } | null;
   settings: Settings;
   history: HistoryState;
+  /** Whether the graphics card can draw the map. Otherwise it is always drawn in the plain way. */
+  capable: boolean;
+}
+
+/** What shows the whole map: a canvas, and the frame around what is on the screen. */
+export interface Overview {
+  canvas: HTMLCanvasElement;
+  frame: HTMLElement;
 }
 
 export const INITIAL_STATE: StageState = {
@@ -58,11 +98,16 @@ export const INITIAL_STATE: StageState = {
   ending: null,
   tracking: false,
   weather: 'clear',
+  season: 'spring',
+  night: false,
+  wind: { direction: 0, strength: 0 },
+  disaster: null,
   canUndo: false,
   entries: [],
   cursor: null,
   settings: DEFAULT_SETTINGS,
   history: startHistory(forSpecies(() => 0)),
+  capable: true,
 };
 
 /** Milliseconds between two updates of the controls. The map itself is drawn for every image. */
@@ -102,9 +147,18 @@ const STEPS: Readonly<Record<string, readonly [number, number]>> = {
 /** Animals are put on single cells. */
 const isSpecies = ({ brush }: Tool) => (SPECIES as readonly string[]).includes(brush);
 const isSpaced = (tool: Tool) => isSpecies(tool) || tool.brush === 'fire';
-const markSize = (tool: Tool): BrushSize => (isSpecies(tool) ? 0 : tool.size);
+const markSize = (tool: Tool): BrushSize => {
+  if (isDisaster(tool.brush)) return 1;
+  return isSpecies(tool) ? 0 : tool.size;
+};
 
-/** Runs a world in a worker, shows it on a canvas and lets the user move around in it. */
+const groundAt = (renderer: Renderer, at: number) => ({
+  kind: renderer.kindAt(at),
+  frozen: renderer.isFrozen(at),
+  flooded: renderer.isFlooded(at),
+});
+
+/** Runs a world in a worker, shows it on the page and lets the user move around in it. */
 export class Stage {
   private readonly worker = new Worker(new URL('../live/world.worker.ts', import.meta.url), {
     type: 'module',
@@ -116,6 +170,8 @@ export class Stage {
   touched = false;
   private speed: Speed = 0;
   private lively = true;
+  private alwaysDay = false;
+  private bare = false;
   /** The time on the screen, in ticks. */
   private time = 0;
   private before = 0;
@@ -149,10 +205,14 @@ export class Stage {
   /** Cells that the brush went over since the last image. */
   private painted: number[] = [];
   private markEnds = 0;
+  private overview: { context: CanvasRenderingContext2D; frame: HTMLElement } | undefined;
+  /** Whether the animals on the overview have moved. */
+  private moved = true;
 
   constructor(
-    private readonly canvas: HTMLCanvasElement,
+    private readonly host: HTMLElement,
     { world, chronicle, history }: Progress,
+    private simple: boolean,
     private readonly report: (state: StageState) => void,
   ) {
     this.chronicle = new Chronicle(chronicle);
@@ -174,6 +234,7 @@ export class Stage {
     cancelAnimationFrame(this.request);
     this.end.abort();
     this.worker.terminate();
+    this.renderer?.dispose();
     this.answer(null);
   }
 
@@ -202,6 +263,38 @@ export class Stage {
     if (this.renderer) this.renderer.lively = lively;
   }
 
+  /** Draws in a plain way that does not need the graphics card. */
+  setSimple(simple: boolean): void {
+    this.simple = simple;
+    this.renderer?.setSimple(simple);
+  }
+
+  /** Leaves the nights out of the picture. The world itself stays the same. */
+  setAlwaysDay(alwaysDay: boolean): void {
+    this.alwaysDay = alwaysDay;
+    if (this.renderer) this.renderer.alwaysDay = alwaysDay;
+  }
+
+  /** Shows the whole map somewhere, or nowhere with `null`. */
+  setOverview(overview: Overview | null): void {
+    const context = overview?.canvas.getContext('2d', { alpha: false });
+    this.overview = overview && context ? { context, frame: overview.frame } : undefined;
+    this.moved = true;
+    this.stale = true;
+  }
+
+  /** Moves the camera to a point of the map. Both numbers go from 0 to 1. */
+  goTo(x: number, y: number): void {
+    if (!this.renderer) return;
+    if (this.state.tracking) this.setTracking(false);
+    const { map, camera, screen } = this.renderer;
+    const zoom = this.zooming?.zoom ?? camera.zoom;
+    this.zooming = undefined;
+    const middle = { x: x * map.width * CELL, y: y * map.height * CELL, zoom };
+    // Where the camera can go. Otherwise it would never get there.
+    this.gliding = limitCamera(middle, screen, map);
+  }
+
   /** Zooms in or out by one step, around the middle of the screen. */
   zoom(direction: 1 | -1, x?: number, y?: number): void {
     if (!this.renderer) return;
@@ -228,6 +321,16 @@ export class Stage {
     this.send({ type: 'act', action: { kind: 'weather', weather } });
   }
 
+  /** Lets a disaster begin that is everywhere on the map. */
+  startDisaster(disaster: Exclude<DisasterKind, PlacedDisaster>): void {
+    this.send({ type: 'act', action: { kind: 'disaster', disaster, at: 0 } });
+  }
+
+  /** Ends the disaster of now. */
+  calm(): void {
+    this.send({ type: 'act', action: { kind: 'calm' } });
+  }
+
   setSettings(settings: Settings): void {
     this.send({ type: 'act', action: { kind: 'settings', settings } });
     this.update({ settings });
@@ -236,6 +339,25 @@ export class Stage {
   undo(): void {
     this.endLine();
     this.send({ type: 'act', action: { kind: 'undo' } });
+  }
+
+  /** Shows nothing but the world. */
+  setBare(bare: boolean): void {
+    this.bare = bare;
+    if (this.renderer) this.renderer.bare = bare;
+    this.stale = true;
+  }
+
+  /** What is on the screen as a PNG, without anything that is not a part of the world. */
+  async photograph(): Promise<Blob | null> {
+    // The next image has the ring again.
+    this.stale = true;
+    return (await this.renderer?.photograph(this.time, this.beat)) ?? null;
+  }
+
+  /** What there is to hear, or `null` before there is a map. */
+  lookAround(): Surroundings | null {
+    return this.renderer?.lookAround() ?? null;
   }
 
   /** Shows a place on the map. */
@@ -278,6 +400,8 @@ export class Stage {
       this.painted.push(at);
       return;
     }
+    // It stays the one that began with the click.
+    if (isDisaster(tool.brush)) return;
     for (const next of cellsBetween(renderer.map, line.at, at)) {
       line.at = next;
       if (isSpaced(tool)) {
@@ -292,11 +416,19 @@ export class Stage {
   /** Sends what was painted since the last image, all at once. */
   private flush(): void {
     if (this.painted.length === 0 || !this.tool || !this.line) return;
+    const { brush, size } = this.tool;
     const places = this.painted;
     this.painted = [];
+    if (isDisaster(brush)) {
+      const [at] = places;
+      if (at !== undefined) {
+        this.send({ type: 'act', action: { kind: 'disaster', disaster: brush, at } });
+      }
+      return;
+    }
     this.send({
       type: 'act',
-      action: { kind: 'brush', ...this.tool, stroke: this.line.id, places },
+      action: { kind: 'brush', brush, size, stroke: this.line.id, places },
     });
   }
 
@@ -319,7 +451,7 @@ export class Stage {
     }
     this.showBrush(at);
     const [column, row] = [at % map.width, Math.floor(at / map.width)];
-    this.update({ cursor: { at, kind: renderer.kindAt(at), column, row } });
+    this.update({ cursor: { at, ...groundAt(renderer, at), column, row } });
     // The map moves along when the brush gets close to the edge of the screen.
     this.gliding = undefined;
     const keep = (value: number, middle: number, size: number) => {
@@ -344,6 +476,7 @@ export class Stage {
     this.renderer.selected = chosen?.id ?? 0;
     if (chosen) this.last = chosen.id;
     this.stale = true;
+    this.moved = true;
     this.update({
       chosen,
       other: this.findOther(chosen),
@@ -373,8 +506,14 @@ export class Stage {
   private receive(data: FromWorker): void {
     if (data.type === 'world') {
       const map = { width: data.width, height: data.height };
-      this.renderer = new Renderer(this.canvas, map, data.looks);
+      this.renderer = new Renderer(this.host, map, data.looks, this.simple, () => {
+        this.stale = true;
+        this.update({ capable: this.renderer?.capable ?? false });
+      });
       this.renderer.lively = this.lively;
+      this.renderer.alwaysDay = this.alwaysDay;
+      this.renderer.bare = this.bare;
+      this.update({ capable: this.renderer.capable });
       const { screen } = this.renderer;
       this.renderer.camera.zoom = snapZoom(screen.width < 700 ? 2 : 3, window.devicePixelRatio);
       return;
@@ -387,6 +526,7 @@ export class Stage {
     const used = this.renderer.setFrame(data.frame);
     if (used) this.send({ type: 'recycle', frame: used }, [used.buffer]);
     this.stale = true;
+    this.moved = true;
     const { chosen, ending } = this.state;
     const counts = countSpecies(data.frame);
     this.history = record(this.history, this.renderer.tick, counts);
@@ -408,15 +548,25 @@ export class Stage {
     if (!frame) return;
     const { chosen, ending, cursor } = this.state;
     const current = chosen && !ending ? this.renderer?.find(chosen.id) : undefined;
-    const kind = cursor && this.renderer ? this.renderer.kindAt(cursor.at) : undefined;
+    const ground = cursor && this.renderer ? groundAt(this.renderer, cursor.at) : undefined;
+    const disaster = frameDisaster(frame);
+    const tick = frameTick(frame);
     this.update({
       counts: countSpecies(frame),
       weather: frameWeather(frame),
+      season: seasonAt(tick),
+      night: isNight(tick),
+      wind: frameWind(frame),
+      disaster: disaster && { kind: disaster.kind, at: disaster.at },
       canUndo: canUndo(frame),
       entries: this.chronicle.entries,
       history: this.history,
       ...(current && { chosen: current, other: this.findOther(current) }),
-      ...(cursor && kind !== undefined && kind !== cursor.kind && { cursor: { ...cursor, kind } }),
+      ...(cursor &&
+        ground &&
+        (ground.kind !== cursor.kind ||
+          ground.frozen !== cursor.frozen ||
+          ground.flooded !== cursor.flooded) && { cursor: { ...cursor, ...ground } }),
     });
   }
 
@@ -450,20 +600,37 @@ export class Stage {
       this.markEnds = 0;
       this.stale = renderer.marks.delete('place') || this.stale;
     }
-    const weather = renderer.currentFrame ? frameWeather(renderer.currentFrame) : 'clear';
-    if (renderer.fade(weather, seconds)) this.stale = true;
+    if (renderer.fade(this.time, seconds)) this.stale = true;
 
     const { x, y, zoom } = renderer.camera;
     const { width, height } = renderer.screen;
     const image = [this.time, this.beat, x, y, zoom, width, height, window.devicePixelRatio].join();
-    if (this.stale || image !== this.drawn) renderer.draw(this.time, this.beat);
+    if (this.stale || image !== this.drawn) {
+      renderer.draw(this.time, this.beat);
+      this.frameOverview(renderer);
+    }
     this.drawn = image;
     this.stale = false;
 
-    if (now - this.reported < REPORT_PAUSE || this.speed === 0) return;
+    if (now - this.reported < REPORT_PAUSE) return;
+    if (this.moved && this.overview) renderer.drawMiniature(this.overview.context);
+    this.moved = false;
     this.reported = now;
-    this.refresh();
+    if (this.speed > 0) this.refresh();
   };
+
+  /** Shows on the overview what is on the screen. */
+  private frameOverview({ camera, screen, map }: Renderer): void {
+    if (!this.overview) return;
+    const share = (size: number, all: number) => size / camera.zoom / (all * CELL);
+    const [wide, high] = [share(screen.width, map.width), share(screen.height, map.height)];
+    const percent = (value: number) => `${(value * 100).toFixed(3)}%`;
+    const { style } = this.overview.frame;
+    style.width = percent(wide);
+    style.height = percent(high);
+    style.left = percent(camera.x / (map.width * CELL) - wide / 2);
+    style.top = percent(camera.y / (map.height * CELL) - high / 2);
+  }
 
   private moveCamera(renderer: Renderer, seconds: number): void {
     const { screen, map } = renderer;
@@ -514,21 +681,21 @@ export class Stage {
   }
 
   private listen(): void {
-    const { canvas } = this;
+    const { host } = this;
     const options = { signal: this.end.signal };
     const place = (event: MouseEvent) => {
-      const { left, top } = canvas.getBoundingClientRect();
+      const { left, top } = host.getBoundingClientRect();
       return { x: event.clientX - left, y: event.clientY - top };
     };
 
-    canvas.addEventListener(
+    host.addEventListener(
       'pointerdown',
       (event) => {
         // With a brush, the other buttons of a mouse move the map.
         if (event.button !== 0 && !this.tool) return;
         const first = this.pointers.size === 0;
         this.travelled = first ? 0 : CLICK_SLOP;
-        canvas.setPointerCapture(event.pointerId);
+        host.setPointerCapture(event.pointerId);
         const at = place(event);
         this.pointers.set(event.pointerId, { ...at, pan: event.button !== 0 });
         this.zooming = undefined;
@@ -547,7 +714,7 @@ export class Stage {
       },
       options,
     );
-    canvas.addEventListener(
+    host.addEventListener(
       'pointermove',
       (event) => {
         if (!this.renderer) return;
@@ -581,7 +748,7 @@ export class Stage {
       },
       options,
     );
-    canvas.addEventListener(
+    host.addEventListener(
       'pointerup',
       (event) => {
         const point = this.pointers.get(event.pointerId);
@@ -602,21 +769,21 @@ export class Stage {
       },
       options,
     );
-    canvas.addEventListener(
+    host.addEventListener(
       'pointerleave',
       () => {
         if (this.pointers.size === 0 && !this.state.cursor) this.hideBrush();
       },
       options,
     );
-    canvas.addEventListener(
+    host.addEventListener(
       'contextmenu',
       (event) => {
         if (this.tool) event.preventDefault();
       },
       options,
     );
-    canvas.addEventListener(
+    host.addEventListener(
       'pointercancel',
       (event) => {
         this.pointers.delete(event.pointerId);
@@ -625,7 +792,7 @@ export class Stage {
       },
       options,
     );
-    canvas.addEventListener(
+    host.addEventListener(
       'wheel',
       (event) => {
         event.preventDefault();
@@ -646,7 +813,7 @@ export class Stage {
       },
       { ...options, passive: false },
     );
-    canvas.addEventListener(
+    host.addEventListener(
       'keydown',
       (event) => {
         if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -672,7 +839,7 @@ export class Stage {
       },
       options,
     );
-    canvas.addEventListener(
+    host.addEventListener(
       'keyup',
       (event) => {
         this.held.delete(event.key);
@@ -680,7 +847,7 @@ export class Stage {
       },
       options,
     );
-    canvas.addEventListener(
+    host.addEventListener(
       'blur',
       () => {
         this.held.clear();

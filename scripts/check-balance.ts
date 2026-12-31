@@ -5,43 +5,68 @@
  *     npm run test:balance                                     5 seeds, 20 minutes each
  *     npm run test:balance -- --seeds=20 --minutes=60          a long check
  *     npm run test:balance -- --from=21 --world=forest         other seeds, one world
+ *     npm run test:balance -- --arrivals                       animals may arrive, as in the app
  *     npm run test:balance -- --disaster                       a drought with a large fire after 3 minutes,
- *                                                              and animals may arrive as in the app
+ *                                                              then every 5 minutes another disaster, and
+ *                                                              animals may arrive as in the app
+ *
+ * Disasters also come by themselves in all of them, as in the app.
  */
 import { once } from 'node:events';
 import { availableParallelism } from 'node:os';
 import { parseArgs } from 'node:util';
 import { Worker, isMainThread, parentPort } from 'node:worker_threads';
 import {
+  DISASTERS,
   SPECIES,
+  TRAITS,
   TICKS_PER_SECOND,
   WORLD_SIZES,
   applyAction,
   countAnimals,
   createWorld,
   stepWorld,
+  type Species,
   type World,
 } from '../src/sim/index.ts';
 import { WORLD_IDS, readyWorld, type WorldId } from '../src/worlds/index.ts';
 
-/** Out of 100 worlds. */
-const REQUIRED = 90;
+/** Out of 100 worlds: where all species live on, and where the four of version 1 do. */
+const REQUIRED = { alone: 75, arrivals: 95 } as const;
+const REQUIRED_OF_FIRST = 90;
+const FIRST = ['rabbit', 'deer', 'fox', 'wolf'] as const satisfies readonly Species[];
 
 interface Job {
   id: WorldId;
   seed: number;
   minutes: number;
   disaster: boolean;
+  arrivals: boolean;
 }
 
 interface Outcome extends Job {
-  alive: boolean;
+  /** Those that should be there and are not. */
+  missing: Species[];
   summary: string;
 }
 
-const DISASTER = 3 * 60 * TICKS_PER_SECOND;
+/** No climber comes to a world without trees. */
+const isExpected = (species: Species, id: WorldId) => id !== 'empty' || !TRAITS[species].climbs;
+
+const MINUTE = 60 * TICKS_PER_SECOND;
+const FIRST_DISASTER = 3 * MINUTE;
+const DISASTER_PAUSE = 5 * MINUTE;
+/** First a drought with a fire, then all of the others, one after the other. */
 function strike(world: World, size: keyof typeof WORLD_SIZES): void {
   const { width, height } = WORLD_SIZES[size];
+  const turn = (world.tick - FIRST_DISASTER) / DISASTER_PAUSE;
+  if (turn < 0 || !Number.isInteger(turn)) return;
+  const disaster = DISASTERS[(turn - 1) % DISASTERS.length];
+  if (turn > 0 && disaster) {
+    const at = Math.trunc(height / 2) * width + Math.trunc(width / 2);
+    applyAction(world, { kind: 'disaster', disaster, at });
+    return;
+  }
   const places = [1, 2, 3, 4, 5].map(
     (part) => Math.trunc(height / 2) * width + Math.trunc((width * part) / 6),
   );
@@ -49,14 +74,15 @@ function strike(world: World, size: keyof typeof WORLD_SIZES): void {
   applyAction(world, { kind: 'brush', brush: 'fire', size: 3, stroke: 1, places });
 }
 
-function run({ id, seed, minutes, disaster }: Job): Outcome {
+function run(job: Job): Outcome {
+  const { id, seed, minutes, disaster } = job;
   const setup = readyWorld(id, seed);
-  const arrivals = id === 'empty' || disaster ? 1 : 0;
+  const arrivals = id === 'empty' || disaster || job.arrivals ? 1 : 0;
   const world = createWorld({ ...setup, settings: { ...setup.settings, arrivals } });
   const ranges = SPECIES.map((species) => ({ species, min: Infinity, max: 0, lost: 0 }));
   const ticks = minutes * 60 * TICKS_PER_SECOND;
   while (world.tick < ticks) {
-    if (disaster && world.tick === DISASTER) strike(world, setup.size);
+    if (disaster) strike(world, setup.size);
     stepWorld(world);
     const counts = countAnimals(world);
     for (const range of ranges) {
@@ -69,11 +95,12 @@ function run({ id, seed, minutes, disaster }: Job): Outcome {
   }
   const counts = countAnimals(world);
   const summary = ranges.map(({ species, min, max, lost }) => {
-    const end = lost > 0 ? `gone after ${Math.round(lost / 60 / TICKS_PER_SECOND)} min` : '';
+    const gone = `gone after ${Math.round(lost / 60 / TICKS_PER_SECOND)} min`;
+    const end = max === 0 ? 'never there' : lost > 0 ? gone : '';
     return `${species} ${min}-${max} → ${end || counts[species]}`;
   });
-  const alive = SPECIES.every((species) => counts[species] > 0);
-  return { id, seed, minutes, disaster, alive, summary: summary.join(' | ') };
+  const missing = SPECIES.filter((species) => isExpected(species, id) && counts[species] === 0);
+  return { ...job, missing, summary: summary.join(' | ') };
 }
 
 async function main() {
@@ -84,6 +111,7 @@ async function main() {
       minutes: { type: 'string', default: '20' },
       world: { type: 'string' },
       disaster: { type: 'boolean', default: false },
+      arrivals: { type: 'boolean', default: false },
     },
   });
   const ids = WORLD_IDS.filter((id) => values.world === undefined || id === values.world);
@@ -93,6 +121,7 @@ async function main() {
       seed: Number(values.from) + index,
       minutes: Number(values.minutes),
       disaster: values.disaster,
+      arrivals: values.arrivals,
     })),
   );
   const outcomes: Outcome[] = [];
@@ -110,16 +139,26 @@ async function main() {
       await worker.terminate();
     }),
   );
+  const count = (all: Outcome[], species: readonly Species[]) =>
+    all.filter(({ missing }) => !missing.some((lost) => species.includes(lost))).length;
   for (const id of ids) {
     const all = outcomes.filter((outcome) => outcome.id === id).sort((a, b) => a.seed - b.seed);
-    for (const { seed, alive, summary } of all) {
-      console.log(`${id} ${seed} ${alive ? 'alive' : 'LOST '} ${summary}`);
+    for (const { seed, missing, summary } of all) {
+      console.log(`${id} ${seed} ${missing.length === 0 ? 'alive' : 'LOST '} ${summary}`);
     }
-    console.log(`${id}: ${all.filter(({ alive }) => alive).length} of ${all.length}\n`);
+    console.log(`${id}: ${count(all, SPECIES)} of ${all.length}\n`);
   }
-  const alive = outcomes.filter((outcome) => outcome.alive).length;
-  console.log(`${alive} of ${total} worlds kept all species`);
-  process.exitCode = total > 0 && alive * 100 >= total * REQUIRED ? 0 : 1;
+  for (const species of SPECIES) {
+    const expected = outcomes.filter(({ id }) => isExpected(species, id));
+    console.log(`${species}: ${count(expected, [species])} of ${expected.length}`);
+  }
+  const [all, first] = [count(outcomes, SPECIES), count(outcomes, FIRST)];
+  console.log(
+    `${all} of ${total} worlds kept all species that can live there, ${first} kept ${FIRST.join(', ')}`,
+  );
+  const required = REQUIRED[values.arrivals || values.disaster ? 'arrivals' : 'alone'];
+  const enough = all * 100 >= total * required && first * 100 >= total * REQUIRED_OF_FIRST;
+  process.exitCode = total > 0 && enough ? 0 : 1;
 }
 
 if (isMainThread) await main();

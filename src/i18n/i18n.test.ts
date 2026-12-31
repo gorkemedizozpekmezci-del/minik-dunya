@@ -11,12 +11,12 @@ describe('messages', () => {
   });
 
   it('fill in placeholders, with numbers as the language writes them', () => {
-    expect(createI18n('tr').t('card.age', { years: 1000 })).toBe('1.000 yaşında');
-    expect(createI18n('en').t('card.age', { years: 1000 })).toBe('age 1,000');
+    expect(createI18n('tr').t('card.age', { age: 1000 })).toBe('yaşı 1.000');
+    expect(createI18n('en').t('card.age', { age: 1000 })).toBe('age 1,000');
     expect(createI18n('en').t('ending.age', { name: 'Pamuk' })).toBe(
       'Pamuk died after a long life.',
     );
-    expect(createI18n('en').t('card.age')).toBe('age {years}');
+    expect(createI18n('en').t('card.age')).toBe('age {age}');
   });
 });
 

@@ -1,5 +1,5 @@
 import type { HistoryState } from '../live/history.ts';
-import { TICKS_PER_YEAR, type Species } from '../sim/index.ts';
+import { TICKS_PER_DAY, TICKS_PER_YEAR, type Species } from '../sim/index.ts';
 
 const SCALES = [5, 10, 20, 30, 50, 80, 100, 150, 200, 300, 400, 600];
 
@@ -20,17 +20,24 @@ export function linePath(counts: readonly number[], scale: number): string {
     .join('');
 }
 
-/** Years for the axis, with their places in percent: at most six, however long the world lives. */
-export function yearMarks(history: HistoryState): { year: number; place: number }[] {
+export interface TimeMarks {
+  unit: 'day' | 'year';
+  /** Where some of the days or years begin, in percent. */
+  marks: { number: number; place: number }[];
+}
+
+/** Days for the axis, later years: at most six of them, however long the world lives. */
+export function timeMarks(history: HistoryState): TimeMarks {
   const ticks = (history.counts.rabbit.length - 1) * history.interval;
-  const years = ticks / TICKS_PER_YEAR;
+  const unit = ticks < TICKS_PER_YEAR * 2 ? 'day' : 'year';
+  const all = ticks / (unit === 'day' ? TICKS_PER_DAY : TICKS_PER_YEAR);
   let step = 1;
-  for (let index = 0; years / step > 5; index++) step *= index % 3 === 1 ? 2.5 : 2;
-  const marks: { year: number; place: number }[] = [];
-  for (let passed = 0; passed === 0 || passed <= years; passed += step) {
-    marks.push({ year: passed + 1, place: years === 0 ? 0 : (passed * 100) / years });
+  for (let index = 0; all / step > 5; index++) step *= index % 3 === 1 ? 2.5 : 2;
+  const marks: TimeMarks['marks'] = [];
+  for (let passed = 0; passed === 0 || passed <= all; passed += step) {
+    marks.push({ number: passed + 1, place: all === 0 ? 0 : (passed * 100) / all });
   }
-  return marks;
+  return { unit, marks };
 }
 
 export interface Summary {

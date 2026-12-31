@@ -19,6 +19,8 @@ export const SETTINGS = {
   lifespan: percent,
   /** 1 if some animals arrive from elsewhere after a species is gone, or 0. */
   arrivals: { min: 0, max: 1, default: 1 },
+  /** 1 if disasters come by themselves now and then, or 0. */
+  disasters: { min: 0, max: 1, default: 1 },
 } as const satisfies Record<string, SettingRange>;
 
 export type SettingName = keyof typeof SETTINGS;

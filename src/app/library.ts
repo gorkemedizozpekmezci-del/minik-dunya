@@ -1,18 +1,23 @@
 import { createStore } from 'zustand/vanilla';
 import type { MessageKey } from '../i18n/index.ts';
 import type { Progress } from '../live/progress.ts';
-import { readLink } from '../share/link.ts';
+import { readLink, type Shared } from '../share/link.ts';
 import { MAX_NAMES, newSave, readFile, readSave, toSaveData, type Save } from '../share/save.ts';
 import type { Problem } from '../share/schema.ts';
 import { MAX_ANIMAL_NAME, MAX_WORLD_NAME, cleanName } from '../share/text.ts';
 import type { WorldSetup } from '../sim/index.ts';
-import { lockWorld, openStorage, type Release, type Row, type Storage } from './storage.ts';
+import {
+  RELOAD_PATIENCE,
+  lockWorld,
+  openStorage,
+  type Release,
+  type Row,
+  type Storage,
+} from './storage.ts';
 
 export const MAX_WORLDS = 40;
 /** A world that is left earlier, without having been changed, was only looked at. In ticks. */
 const KEPT_AFTER = 200;
-/** How long a page waits for its world after a reload, in milliseconds. */
-const RELOAD_PATIENCE = 1500;
 
 /** A world of the list. */
 export interface Item {
@@ -81,14 +86,16 @@ export class Library {
       } catch {
         notice = { text: 'notice.unavailable', error: true };
       }
+      notice ??= await this.copyPrevious();
       const link = await readLink(hash);
-      if (link?.ok && (await this.add(newSave(shared, link.value), false))) {
-        this.tell(notice ?? { text: 'notice.shared', error: false });
+      if (link?.ok && (await this.add(newSave(shared, link.value.setup), false))) {
+        this.tell(notice?.error ? notice : sharedNotice(link.value));
         return;
       }
       if (link) notice = link.ok ? this.state.notice : problemNotice(link.problem);
       const items = await this.refresh();
-      if (!notice && items[0]?.save === null) notice = { text: 'notice.unreadable', error: true };
+      if (!notice?.error && items[0]?.save === null)
+        notice = { text: 'notice.unreadable', error: true };
       const readable = items.flatMap(({ id, save }) => (id !== null && save ? [{ id, save }] : []));
       for (const [index, { id, save }] of readable.entries()) {
         const release = await this.lock(id, index === 0 ? RELOAD_PATIENCE : 0);
@@ -113,8 +120,8 @@ export class Library {
       const link = await readLink(hash);
       if (!link) return;
       if (!link.ok) this.tell(problemNotice(link.problem));
-      else if (await this.add(newSave(shared, link.value), false)) {
-        this.tell({ text: 'notice.shared', error: false });
+      else if (await this.add(newSave(shared, link.value.setup), false)) {
+        this.tell(sharedNotice(link.value));
       }
     });
   }
@@ -240,6 +247,17 @@ export class Library {
     const result = this.queue.then(task);
     this.queue = result.catch(() => undefined);
     return result;
+  }
+
+  /** Worlds of version 1 are taken over when the new version starts for the first time. */
+  private async copyPrevious(): Promise<Notice | null> {
+    try {
+      const copied = await this.storage?.copyPrevious();
+      if (copied?.busy) return { text: 'notice.elsewhere', error: false };
+      return copied?.count ? { text: 'notice.copied', error: false } : null;
+    } catch {
+      return { text: 'notice.notCopied', error: true };
+    }
   }
 
   /** All rows, or none if the browser fails. */
@@ -371,6 +389,11 @@ export class Library {
 /** A world that has failed is kept as it was saved. */
 const isPlayed = (progress: Progress | null) =>
   progress === null || progress.world.tick >= KEPT_AFTER;
+
+const sharedNotice = ({ old }: Shared): Notice => ({
+  text: old ? 'notice.sharedOld' : 'notice.shared',
+  error: false,
+});
 
 const problemNotice = (problem: Problem): Notice => ({ text: PROBLEMS[problem], error: true });
 
