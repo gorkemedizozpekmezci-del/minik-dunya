@@ -7,7 +7,7 @@ const onGitHub = Boolean(process.env['CI']);
  * There is no graphics card on GitHub. Without this, Chrome and Edge would have the processor pretend
  * to be one, which takes far too long. Now they do what they do on any computer without a card.
  */
-const launchOptions = { args: onGitHub ? ['--disable-gpu'] : [] };
+const launchOptions = { args: onGitHub ? ['--disable-gpu', '--disable-software-rasterizer'] : [] };
 
 /**
  * Runs against the production build: in the installed Chrome and Edge, and in the Firefox and WebKit
