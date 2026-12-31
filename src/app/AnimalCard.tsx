@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { useI18n } from '../i18n/useI18n.ts';
 import type { AnimalView } from '../live/frame.ts';
-import { FULL, TICKS_PER_YEAR, type Species } from '../sim/index.ts';
+import { FULL, TRAITS, type Species } from '../sim/index.ts';
 import { MAX_ANIMAL_NAME } from '../share/text.ts';
 import type { Ending } from '../view/stage.ts';
 import { Button, PANEL } from './controls.tsx';
@@ -9,7 +9,7 @@ import { Portrait } from './Drawing.tsx';
 import { Icon } from './icons.tsx';
 import { NameField } from './NameField.tsx';
 import type { NameOf } from './names.ts';
-import { activityText, endingText } from './texts.ts';
+import { activityText, ageText, endingText, familyText } from './texts.ts';
 
 interface AnimalCardProps {
   animal: AnimalView;
@@ -33,18 +33,19 @@ export function AnimalCard({
   onName,
   onClose,
 }: AnimalCardProps) {
-  const { t } = useI18n();
+  const i18n = useI18n();
+  const { t } = i18n;
   const name = nameOf(animal.id);
   const [naming, setNaming] = useState(false);
+  const { flock, thirst } = TRAITS[animal.species];
   const editButton = useRef<HTMLButtonElement>(null);
-  const years = Math.floor(animal.age / TICKS_PER_YEAR);
   return (
     <section
       aria-label={t('card.label')}
       className={`pointer-events-auto w-full max-w-80 p-3 ${PANEL}`}
     >
       <div className="flex items-center gap-3">
-        <Portrait species={animal.species} adult={animal.adult} />
+        <Portrait {...animal} />
         <div className="min-w-0 flex-1">
           <h2 className={naming ? 'sr-only' : 'font-serif text-xl leading-tight font-semibold'}>
             {name}
@@ -63,7 +64,9 @@ export function AnimalCard({
           )}
           <p className="text-sm">
             {t(`species.${animal.species}`)},{' '}
-            {animal.adult ? t('card.age', { years }) : t('card.young')}
+            {animal.adult
+              ? ageText(i18n, animal.age)
+              : t(flock ? 'card.young.flock' : 'card.young')}
           </p>
         </div>
         {!naming && (
@@ -83,6 +86,10 @@ export function AnimalCard({
           <Icon shape="close" />
         </Button>
       </div>
+      <p className="mt-1 text-sm" data-testid="family">
+        {familyText(t, animal)}
+        {flock && ` · ${t('card.flock')}`}
+      </p>
       {ending ? (
         <p className="mt-2 font-semibold">{endingText(t, nameOf, animal, ending, other)}</p>
       ) : (
@@ -103,7 +110,9 @@ export function AnimalCard({
           </div>
           <div className="mt-1 grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1 text-sm">
             <Need label={t('card.food')} value={animal.food} color="bg-[#5f8f3e]" />
-            <Need label={t('card.water')} value={animal.water} color="bg-[#2f7fb5]" />
+            {thirst > 0 && (
+              <Need label={t('card.water')} value={animal.water} color="bg-[#2f7fb5]" />
+            )}
             <Need label={t('card.rest')} value={animal.rest} color="bg-[#a8711d]" />
           </div>
         </>

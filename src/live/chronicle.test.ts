@@ -3,7 +3,7 @@ import type { WorldEvent } from '../sim/index.ts';
 import { animals } from '../sim/testing.ts';
 import { Chronicle, MAX_ENTRIES, startChronicle } from './chronicle.ts';
 
-const born = (species: 'rabbit' | 'fox', mother: number): WorldEvent => ({
+const born = (species: 'rabbit' | 'fox' | 'fish', mother: number): WorldEvent => ({
   kind: 'born',
   at: 7,
   species,
@@ -20,7 +20,7 @@ describe('the chronicle', () => {
       9,
       [
         { kind: 'fire', at: 12 },
-        { kind: 'weather', weather: 'rain' },
+        { kind: 'weather', weather: 'rain', before: 'clear' },
         { kind: 'gone', at: 4, species: 'deer' },
         { kind: 'fireEnded', at: 12, count: 30 },
       ],
@@ -54,6 +54,10 @@ describe('the chronicle', () => {
       { kind: 'died', id: 5, cause: 'age' },
       { kind: 'young', mother: 5, count: 2 },
     ]);
+    // A flock has no young: it splits.
+    const flocks = new Chronicle(startChronicle(animals({})));
+    flocks.add(1, [born('fish', 9)], animals({}), 9);
+    expect(flocks.entries.map(({ note }) => note)).toEqual([{ kind: 'split', mother: 9 }]);
     const before = chronicle.entries;
     chronicle.add(2, events, animals({}), 0);
     expect(chronicle.entries).toBe(before);
@@ -72,6 +76,40 @@ describe('the chronicle', () => {
     ]);
   });
 
+  it('tells about seasons, and about a clear sky only after a drought', () => {
+    const chronicle = new Chronicle(startChronicle(animals({})));
+    const events: WorldEvent[] = [
+      { kind: 'season', season: 'winter' },
+      { kind: 'weather', weather: 'snow', before: 'clear' },
+      { kind: 'weather', weather: 'clear', before: 'snow' },
+      { kind: 'weather', weather: 'drought', before: 'clear' },
+      { kind: 'weather', weather: 'clear', before: 'drought' },
+    ];
+    for (const [tick, event] of events.entries()) chronicle.add(tick, [event], animals({}), 0);
+    expect(chronicle.entries.map(({ note }) => note)).toEqual([
+      { kind: 'weather', weather: 'clear' },
+      { kind: 'weather', weather: 'drought' },
+      { kind: 'weather', weather: 'snow' },
+      { kind: 'season', season: 'winter' },
+    ]);
+  });
+
+  it('tells how a disaster begins and ends, but not about each bolt', () => {
+    const chronicle = new Chronicle(startChronicle(animals({})));
+    const events: WorldEvent[] = [
+      { kind: 'disaster', disaster: 'storm', at: null },
+      { kind: 'lightning', at: 7 },
+      { kind: 'disasterEnded', disaster: 'storm', at: null, count: 9 },
+      { kind: 'disaster', disaster: 'quake', at: 12 },
+    ];
+    for (const [tick, event] of events.entries()) chronicle.add(tick, [event], animals({}), 0);
+    expect(chronicle.entries.map(({ at, note }) => ({ at, note }))).toEqual([
+      { at: 12, note: { kind: 'disaster', disaster: 'quake' } },
+      { at: null, note: { kind: 'disasterEnded', disaster: 'storm', count: 9 } },
+      { at: null, note: { kind: 'disaster', disaster: 'storm' } },
+    ]);
+  });
+
   it('forgets what is long ago', () => {
     const chronicle = new Chronicle(startChronicle(animals({})));
     for (let tick = 0; tick < 1000; tick++) {
@@ -84,7 +122,12 @@ describe('the chronicle', () => {
   it('goes on after it was saved', () => {
     const chronicle = new Chronicle(startChronicle(animals({ rabbit: 60 })));
     chronicle.add(5, [born('rabbit', 1)], animals({ rabbit: 62 }), 0);
-    chronicle.add(6, [{ kind: 'weather', weather: 'rain' }], animals({ rabbit: 62 }), 0);
+    chronicle.add(
+      6,
+      [{ kind: 'weather', weather: 'rain', before: 'clear' }],
+      animals({ rabbit: 62 }),
+      0,
+    );
     const again = new Chronicle(chronicle.save());
     expect(again.entries).toEqual(chronicle.entries);
     // It remembers the first young ones, and how many there were.

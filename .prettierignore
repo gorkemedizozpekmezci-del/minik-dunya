@@ -4,3 +4,4 @@ package-lock.json
 test-results
 playwright-report
 public/licenses
+src/share/v1/*.json

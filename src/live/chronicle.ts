@@ -1,4 +1,13 @@
-import { SPECIES, type Cause, type Species, type Weather, type WorldEvent } from '../sim/index.ts';
+import {
+  TRAITS,
+  SPECIES,
+  type Cause,
+  type DisasterKind,
+  type Season,
+  type Species,
+  type Weather,
+  type WorldEvent,
+} from '../sim/index.ts';
 
 /** A note about something that happened. */
 export type Note =
@@ -10,11 +19,17 @@ export type Note =
   | { kind: 'many'; species: Species; count: number }
   /** About the animal that is followed. */
   | { kind: 'young'; mother: number; count: number }
+  /** The same for a flock, which gets another one instead of young. */
+  | { kind: 'split'; mother: number }
   | { kind: 'died'; id: number; cause: Cause }
   | { kind: 'caught'; id: number; hunter: Species }
   | { kind: 'weather'; weather: Weather }
+  | { kind: 'season'; season: Season }
   | { kind: 'fire' }
-  | { kind: 'fireEnded'; count: number };
+  | { kind: 'fireEnded'; count: number }
+  | { kind: 'disaster'; disaster: DisasterKind }
+  /** How many bolts there were, or how many cells, trees or rocks it has changed. */
+  | { kind: 'disasterEnded'; disaster: DisasterKind; count: number };
 
 export interface Entry {
   id: number;
@@ -86,7 +101,10 @@ export class Chronicle {
           break;
         case 'born': {
           const { species, mother, count, at } = event;
-          if (mother === followed) write({ kind: 'young', mother, count }, at);
+          const birth: Note = TRAITS[species].flock
+            ? { kind: 'split', mother }
+            : { kind: 'young', mother, count };
+          if (mother === followed) write(birth, at);
           else if (!this.firstborn.has(species)) write({ kind: 'firstborn', species, mother }, at);
           this.firstborn.add(species);
           const crowd = CROWDS.findLast((size) => size <= counts[species]) ?? 0;
@@ -107,7 +125,13 @@ export class Chronicle {
           }
           break;
         case 'weather':
-          write({ kind: 'weather', weather: event.weather });
+          // Rain comes and goes. Only the end of a drought is worth a note.
+          if (event.weather !== 'clear' || event.before === 'drought') {
+            write({ kind: 'weather', weather: event.weather });
+          }
+          break;
+        case 'season':
+          write({ kind: 'season', season: event.season });
           break;
         case 'fire':
           write({ kind: 'fire' }, event.at);
@@ -115,6 +139,13 @@ export class Chronicle {
         case 'fireEnded':
           write({ kind: 'fireEnded', count: event.count }, event.at);
           break;
+        case 'disaster':
+          write({ kind: 'disaster', disaster: event.disaster }, event.at);
+          break;
+        case 'disasterEnded':
+          write({ kind: 'disasterEnded', disaster: event.disaster, count: event.count }, event.at);
+          break;
+        case 'lightning':
         case 'removed':
       }
     }

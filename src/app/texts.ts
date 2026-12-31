@@ -1,22 +1,43 @@
 import type { I18n, MessageKey } from '../i18n/index.ts';
 import type { Note } from '../live/chronicle.ts';
-import type { AnimalView } from '../live/frame.ts';
-import { Terrain, type Species } from '../sim/index.ts';
-import type { Ending } from '../view/stage.ts';
+import type { AnimalView, Wind } from '../live/frame.ts';
+import {
+  TICKS_PER_DAY,
+  TICKS_PER_YEAR,
+  TRAITS,
+  Terrain,
+  seasonAt,
+  type Species,
+} from '../sim/index.ts';
+import type { Ending, StageState } from '../view/stage.ts';
 import type { NameOf } from './names.ts';
 
 /** These name the other animal, if it is still there. */
 const FLEE = {
   fox: 'activity.flee.fox',
   wolf: 'activity.flee.wolf',
+  bear: 'activity.flee.bear',
+  hawk: 'activity.flee.hawk',
+  owl: 'activity.flee.owl',
+  duck: 'activity.flee.duck',
 } as const satisfies Partial<Record<Species, MessageKey>>;
 const HUNT = {
   rabbit: 'activity.hunt.rabbit',
+  squirrel: 'activity.hunt.squirrel',
   deer: 'activity.hunt.deer',
+  boar: 'activity.hunt.boar',
+  songbird: 'activity.hunt.songbird',
+  fish: 'activity.hunt.fish',
+  duck: 'activity.hunt.duck',
+  frog: 'activity.hunt.frog',
 } as const satisfies Partial<Record<Species, MessageKey>>;
 const CAUGHT = {
   fox: 'ending.caught.fox',
   wolf: 'ending.caught.wolf',
+  bear: 'ending.caught.bear',
+  hawk: 'ending.caught.hawk',
+  owl: 'ending.caught.owl',
+  duck: 'ending.caught.duck',
 } as const satisfies Partial<Record<Species, MessageKey>>;
 
 const pick = (texts: Partial<Record<Species, MessageKey>>, other: Species | null) =>
@@ -31,6 +52,13 @@ export function activityText(
   if (activity === 'flee') return t(pick(FLEE, other) ?? 'activity.flee');
   if (activity === 'hunt') return t(pick(HUNT, other) ?? 'activity.hunt');
   if (activity === 'forage' && species !== 'rabbit') return t('activity.forage.any');
+  const { lives, flock } = TRAITS[species];
+  if (activity === 'wander' && (lives === 'air' || lives === 'water')) {
+    return t(`activity.wander.${lives}`);
+  }
+  if (flock && (activity === 'court' || activity === 'follow')) {
+    return t(`activity.${activity}.flock`);
+  }
   return t(`activity.${activity}`);
 }
 
@@ -46,6 +74,69 @@ export function endingText(
   return t(key ?? `ending.${ending}`, { name: nameOf(id) });
 }
 
+/** The season and the year of a tick. */
+export function whenText(t: I18n['t'], tick: number): string {
+  const year = Math.floor(tick / TICKS_PER_YEAR) + 1;
+  return t('log.when', { season: t(`season.${seasonAt(tick)}`), year });
+}
+
+/** An age in ticks as years and days. */
+export function ageText({ t, count }: I18n, ticks: number): string {
+  if (ticks < TICKS_PER_DAY) return t('card.age.short');
+  const years = Math.floor(ticks / TICKS_PER_YEAR);
+  const days = Math.floor((ticks % TICKS_PER_YEAR) / TICKS_PER_DAY);
+  const parts = [years > 0 && count(years, 'year'), days > 0 && count(days, 'day')];
+  return t('card.age', { age: parts.filter(Boolean).join(' ') });
+}
+
+/** Only what is special about how an animal looks. */
+const SHADES: readonly (MessageKey | null)[] = [
+  'card.shade.0',
+  'card.shade.1',
+  null,
+  'card.shade.3',
+  'card.shade.4',
+];
+const PATTERNS: readonly (MessageKey | null)[] = [null, 'card.pattern.1', 'card.pattern.2'];
+const BUILDS: readonly (MessageKey | null)[] = ['card.build.0', null, 'card.build.2'];
+
+/** The family of an animal, and what it has from its parents. */
+export function familyText(t: I18n['t'], animal: AnimalView): string {
+  const { species, generation, young, adult, shade, pattern, build } = animal;
+  const children = TRAITS[species].flock
+    ? (['card.children.flock', 'card.childless.flock'] as const)
+    : (['card.children', 'card.childless'] as const);
+  const looks = [SHADES[shade], PATTERNS[pattern], adult ? BUILDS[build] : null];
+  const parts = [
+    t('card.family', { generation }),
+    ...(adult ? [young > 0 ? t(children[0], { count: young }) : t(children[1])] : []),
+    ...looks.flatMap((key) => (key ? [t(key)] : [])),
+  ];
+  return parts.join(' · ');
+}
+
+/** Winds are named after where they come from: that of direction 0 blows to the east. */
+const ORIGINS = [
+  'wind.from.west',
+  'wind.from.northwest',
+  'wind.from.north',
+  'wind.from.northeast',
+  'wind.from.east',
+  'wind.from.southeast',
+  'wind.from.south',
+  'wind.from.southwest',
+] as const satisfies readonly MessageKey[];
+const WINDS = [
+  'wind.calm',
+  'wind.light',
+  'wind.strong',
+  'wind.storm',
+] as const satisfies readonly MessageKey[];
+
+export function windText(t: I18n['t'], { direction, strength }: Wind): string {
+  return t(WINDS[strength] ?? 'wind.calm', { from: t(ORIGINS[direction] ?? 'wind.from.west') });
+}
+
 /** An entry of the log, in words. */
 export function noteText(t: I18n['t'], nameOf: NameOf, note: Note): string {
   switch (note.kind) {
@@ -54,21 +145,32 @@ export function noteText(t: I18n['t'], nameOf: NameOf, note: Note): string {
     case 'gone':
       return t('log.gone', { animal: t(`one.${note.species}`) });
     case 'firstborn':
-      return t('log.firstborn', { animal: t(`one.${note.species}`), name: nameOf(note.mother) });
+      return t(TRAITS[note.species].flock ? 'log.firstborn.flock' : 'log.firstborn', {
+        animal: t(`one.${note.species}`),
+        name: nameOf(note.mother),
+      });
     case 'many':
       return t('log.many', { count: note.count, animals: t(`many.${note.species}`) });
     case 'young':
       return t('log.young', { name: nameOf(note.mother), count: note.count });
+    case 'split':
+      return t('log.split', { name: nameOf(note.mother) });
     case 'died':
       return endingText(t, nameOf, note, note.cause, null);
     case 'caught':
       return endingText(t, nameOf, note, 'caught', note.hunter);
     case 'weather':
       return t(`log.${note.weather}`);
+    case 'season':
+      return t(`log.${note.season}`);
     case 'fire':
       return t('log.fire');
     case 'fireEnded':
       return t('log.fireEnded', { count: note.count });
+    case 'disaster':
+      return t(`log.${note.disaster}`);
+    case 'disasterEnded':
+      return t(`log.${note.disaster}Ended`, { count: note.count });
   }
 }
 
@@ -80,13 +182,16 @@ const GROUNDS: Readonly<Record<number, MessageKey>> = {
   [Terrain.tree]: 'brush.tree',
   [Terrain.bush]: 'brush.bush',
   [Terrain.burnt]: 'ground.burnt',
+  [Terrain.fallen]: 'ground.fallen',
 };
 
 /** Where the brush is, for those who cannot see it. */
 export function cursorText(
   t: I18n['t'],
-  { kind, column, row }: { kind: number; column: number; row: number },
+  { kind, frozen, flooded, column, row }: NonNullable<StageState['cursor']>,
 ): string {
-  const ground = t(GROUNDS[kind] ?? 'brush.meadow');
-  return t('map.cursor', { ground, column: column + 1, row: row + 1 });
+  let ground = GROUNDS[kind] ?? 'brush.meadow';
+  if (flooded) ground = 'ground.flood';
+  else if (frozen) ground = 'ground.ice';
+  return t('map.cursor', { ground: t(ground), column: column + 1, row: row + 1 });
 }

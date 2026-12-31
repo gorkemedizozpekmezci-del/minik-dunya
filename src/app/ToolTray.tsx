@@ -1,14 +1,15 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { MessageKey } from '../i18n/index.ts';
 import { useI18n } from '../i18n/useI18n.ts';
 import {
   BRUSH_SIZES,
-  GROUND_BRUSHES,
   SPECIES,
-  type Brush,
   type BrushSize,
+  type DisasterKind,
+  type GroundBrush,
   type Weather,
 } from '../sim/index.ts';
+import type { PlacedDisaster, ToolKind } from '../view/stage.ts';
 import { Button, PANEL } from './controls.tsx';
 import { AnimalIcon, GroundIcon } from './Drawing.tsx';
 import { Icon } from './icons.tsx';
@@ -19,22 +20,40 @@ const SIZE_NAMES = {
   3: 'tools.large',
 } as const satisfies Record<BrushSize, MessageKey>;
 
+/** So many brushes do not fit onto a phone at once. */
+const GROUPS = {
+  ground: 'tools.ground',
+  plants: 'tools.plants',
+  animals: 'tools.animals',
+  nature: 'tools.nature',
+} as const satisfies Record<string, MessageKey>;
+type GroupName = keyof typeof GROUPS;
+const GROUP_NAMES = Object.keys(GROUPS) as GroupName[];
+const GROUND = ['meadow', 'water', 'sand', 'rock'] as const satisfies readonly GroundBrush[];
+const PLANTS = ['tree', 'bush'] as const satisfies readonly GroundBrush[];
+
 interface ToolTrayProps {
-  brush: Brush | null;
+  brush: ToolKind | null;
   size: BrushSize;
   weather: Weather;
+  /** The one of now. */
+  disaster: DisasterKind | null;
   canUndo: boolean;
   /** With `null`, the brush is put away. */
-  onBrush: (brush: Brush | null) => void;
+  onBrush: (brush: ToolKind | null) => void;
   onSize: (size: BrushSize) => void;
   onWeather: (weather: Weather) => void;
+  onDisaster: (kind: Exclude<DisasterKind, PlacedDisaster>) => void;
+  onCalm: () => void;
   onUndo: () => void;
 }
 
 export function ToolTray(props: ToolTrayProps) {
-  const { brush, size, weather, canUndo, onBrush, onSize, onWeather, onUndo } = props;
+  const { brush, size, weather, disaster, canUndo, onBrush, onSize, onUndo } = props;
+  const { onWeather, onDisaster, onCalm } = props;
   const { t } = useI18n();
-  const tool = (option: Brush, icon: ReactNode) => (
+  const [group, setGroup] = useState<GroupName>('animals');
+  const tool = (option: ToolKind, icon: ReactNode) => (
     <Tool
       key={option}
       label={t(`brush.${option}`)}
@@ -46,38 +65,85 @@ export function ToolTray(props: ToolTrayProps) {
       {icon}
     </Tool>
   );
-  const sky = (option: 'rain' | 'drought') => (
+  const sky = (option: 'rain' | 'drought' | 'snow') => (
     <Tool
       label={t(`weather.${option}`)}
-      active={option === weather}
+      active={option === weather && disaster !== 'blizzard'}
       onClick={() => {
-        onWeather(option === weather ? 'clear' : option);
+        onWeather(option === weather && disaster !== 'blizzard' ? 'clear' : option);
       }}
     >
       <Icon shape={option} />
     </Tool>
   );
+  const anywhere = (option: 'storm' | 'blizzard' | 'flood') => (
+    <Tool
+      label={t(`disaster.${option}`)}
+      active={option === disaster}
+      onClick={() => {
+        if (option === disaster) onCalm();
+        else onDisaster(option);
+      }}
+    >
+      <Icon shape={option} />
+    </Tool>
+  );
+  const ground = (option: GroundBrush) => tool(option, <GroundIcon ground={option} />);
+  const brushes: Record<GroupName, ReactNode> = {
+    ground: GROUND.map(ground),
+    plants: PLANTS.map(ground),
+    animals: (
+      <>
+        {SPECIES.map((option) => tool(option, <AnimalIcon species={option} />))}
+        {tool('remove', <Icon shape="remove" />)}
+      </>
+    ),
+    nature: (
+      <>
+        <Group label={t('tools.weather')}>
+          {sky('rain')}
+          {sky('snow')}
+          {sky('drought')}
+        </Group>
+        <Group label={t('tools.disasters')}>
+          {tool('fire', <Icon shape="fire" />)}
+          {anywhere('storm')}
+          {anywhere('blizzard')}
+          {anywhere('flood')}
+          {tool('tornado', <Icon shape="tornado" />)}
+          {tool('quake', <Icon shape="quake" />)}
+        </Group>
+      </>
+    ),
+  };
   return (
     <section
       aria-label={t('tools.label')}
       className={`pointer-events-auto max-w-full p-1 ${PANEL}`}
     >
       <p className="px-2 pt-0.5 text-center text-sm">
-        {brush ? t('tools.active', { brush: t(`brush.${brush}`) }) : t('tools.hint')}
+        {brush
+          ? t(brush === 'tornado' || brush === 'quake' ? 'tools.place' : 'tools.active', {
+              brush: t(`brush.${brush}`),
+            })
+          : t('tools.hint')}
       </p>
+      <div role="group" aria-label={t('tools.groups')} className="flex justify-center">
+        {GROUP_NAMES.map((name) => (
+          <Button
+            key={name}
+            aria-pressed={name === group}
+            onClick={() => {
+              setGroup(name);
+            }}
+            className="px-2 text-sm sm:px-3"
+          >
+            {t(GROUPS[name])}
+          </Button>
+        ))}
+      </div>
       <div className="flex flex-wrap justify-center gap-x-2">
-        <Group label={t('tools.ground')}>
-          {GROUND_BRUSHES.map((option) => tool(option, <GroundIcon ground={option} />))}
-        </Group>
-        <Group label={t('tools.animals')}>
-          {SPECIES.map((option) => tool(option, <AnimalIcon species={option} />))}
-          {tool('remove', <Icon shape="remove" />)}
-        </Group>
-        <Group label={t('tools.nature')}>
-          {tool('fire', <Icon shape="fire" />)}
-          {sky('rain')}
-          {sky('drought')}
-        </Group>
+        <Group label={t(GROUPS[group])}>{brushes[group]}</Group>
         <Group label={t('tools.size')}>
           {BRUSH_SIZES.map((option) => (
             <Tool
@@ -114,7 +180,7 @@ export function ToolTray(props: ToolTrayProps) {
 
 function Group({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div role="group" aria-label={label} className="flex">
+    <div role="group" aria-label={label} className="flex flex-wrap justify-center">
       {children}
     </div>
   );

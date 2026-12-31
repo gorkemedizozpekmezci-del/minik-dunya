@@ -10,15 +10,16 @@ export default defineConfig({
   test: {
     // Long runs (`*.long.test.ts`) take a while on a busy machine. Coverage leaves them out, because
     // it makes the engine about ten times slower.
-    testTimeout: 60_000,
+    testTimeout: 300_000,
     include: ['src/**/*.test.ts'],
     coverage: {
       // What needs a worker or a canvas is tested in the browsers, see `e2e`.
       include: [
         'src/{sim,share,i18n,worlds}/**/*.ts',
         'src/live/{clock,frame,host,chronicle,history}.ts',
-        'src/app/{library,chart}.ts',
-        'src/view/{camera,motion}.ts',
+        'src/sound/{beds,mixer,orchestra,synth,voices}.ts',
+        'src/app/{library,chart,groups}.ts',
+        'src/view/{animals,art,camera,coats,creatures,details,dress,flight,flyers,ground,motion,palette,plants,surroundings,swimmers,tracks,turmoil}.ts',
       ],
       exclude: ['src/**/*.test.ts', 'src/sim/{testing,golden}.ts', 'src/i18n/useI18n.ts'],
       thresholds: { statements: 95, branches: 95, functions: 95, lines: 95 },

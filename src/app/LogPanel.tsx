@@ -1,10 +1,9 @@
 import { useI18n } from '../i18n/useI18n.ts';
 import type { Entry } from '../live/chronicle.ts';
-import { TICKS_PER_YEAR } from '../sim/index.ts';
 import { Button, PANEL } from './controls.tsx';
 import { Icon } from './icons.tsx';
 import type { NameOf } from './names.ts';
-import { noteText } from './texts.ts';
+import { noteText, whenText } from './texts.ts';
 
 interface LogPanelProps {
   entries: readonly Entry[];
@@ -33,9 +32,7 @@ export function LogPanel({ entries, nameOf, onVisit, onClose }: LogPanelProps) {
           {entries.map(({ id, tick, at, note }) => {
             const content = (
               <>
-                <span className="w-14 shrink-0">
-                  {t('log.year', { year: Math.floor(tick / TICKS_PER_YEAR) + 1 })}
-                </span>
+                <span className="w-20 shrink-0 leading-tight">{whenText(t, tick)}</span>
                 <span>{noteText(t, nameOf, note)}</span>
               </>
             );

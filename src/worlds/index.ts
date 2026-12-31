@@ -94,7 +94,21 @@ const WORLDS = {
       bushes: [70, 14],
       rocks: 6,
     },
-    animals: { rabbit: 90, deer: 24, fox: 8, wolf: 6 },
+    animals: {
+      rabbit: 90,
+      squirrel: 24,
+      deer: 24,
+      boar: 12,
+      fox: 8,
+      wolf: 6,
+      bear: 4,
+      songbird: 14,
+      hawk: 4,
+      owl: 4,
+      fish: 16,
+      duck: 10,
+      frog: 12,
+    },
   },
   forest: {
     size: 'medium',
@@ -112,7 +126,21 @@ const WORLDS = {
       bushes: [90, 30],
       rocks: 5,
     },
-    animals: { rabbit: 80, deer: 30, fox: 8, wolf: 6 },
+    animals: {
+      rabbit: 80,
+      squirrel: 40,
+      deer: 30,
+      boar: 14,
+      fox: 8,
+      wolf: 6,
+      bear: 5,
+      songbird: 18,
+      hawk: 4,
+      owl: 5,
+      fish: 12,
+      duck: 8,
+      frog: 10,
+    },
   },
   islands: {
     size: 'large',
@@ -130,7 +158,97 @@ const WORLDS = {
       bushes: [70, 14],
       rocks: 8,
     },
-    animals: { rabbit: 120, deer: 36, fox: 12, wolf: 6 },
+    animals: {
+      rabbit: 120,
+      squirrel: 34,
+      deer: 36,
+      boar: 16,
+      fox: 12,
+      wolf: 6,
+      bear: 5,
+      songbird: 18,
+      hawk: 5,
+      owl: 5,
+      fish: 24,
+      duck: 14,
+      frog: 14,
+    },
+  },
+  valley: {
+    size: 'wide',
+    map: 33,
+    landscape: {
+      // A chain of lakes from one corner to the other.
+      ovals: [
+        [70, 170, 95, 100],
+        [215, 300, 80, 75],
+        [350, 400, 75, 95],
+        [500, 520, 85, 70],
+        [655, 590, 70, 100],
+        [800, 730, 85, 80],
+        [950, 860, 90, 110],
+        [760, 170, 50, 70],
+        [220, 820, 55, 75],
+      ],
+      wood: 115,
+      trees: [240, 14],
+      bushes: [80, 16],
+      rocks: 7,
+    },
+    animals: {
+      rabbit: 230,
+      squirrel: 70,
+      deer: 70,
+      boar: 32,
+      fox: 20,
+      wolf: 12,
+      bear: 9,
+      songbird: 30,
+      hawk: 8,
+      owl: 8,
+      fish: 30,
+      duck: 18,
+      frog: 16,
+    },
+  },
+  wilderness: {
+    size: 'giant',
+    map: 58,
+    landscape: {
+      ovals: [
+        [130, 200, 80, 90],
+        [330, 130, 40, 55],
+        [470, 340, 90, 80],
+        [720, 180, 60, 85],
+        [900, 330, 55, 70],
+        [180, 560, 50, 75],
+        [330, 790, 85, 85],
+        [580, 660, 45, 60],
+        [770, 640, 75, 95],
+        [930, 860, 50, 80],
+        [610, 900, 50, 55],
+        [60, 900, 45, 65],
+      ],
+      wood: 125,
+      trees: [250, 16],
+      bushes: [85, 18],
+      rocks: 8,
+    },
+    animals: {
+      rabbit: 380,
+      squirrel: 120,
+      deer: 115,
+      boar: 52,
+      fox: 34,
+      wolf: 20,
+      bear: 15,
+      songbird: 48,
+      hawk: 12,
+      owl: 12,
+      fish: 50,
+      duck: 30,
+      frog: 24,
+    },
   },
   /** Animals arrive one species after the other. */
   empty: {
@@ -143,21 +261,56 @@ const WORLDS = {
       bushes: [0, 0],
       rocks: 0,
     },
-    animals: { rabbit: 0, deer: 0, fox: 0, wolf: 0 },
+    animals: {
+      rabbit: 0,
+      squirrel: 0,
+      deer: 0,
+      boar: 0,
+      fox: 0,
+      wolf: 0,
+      bear: 0,
+      songbird: 0,
+      hawk: 0,
+      owl: 0,
+      fish: 0,
+      duck: 0,
+      frog: 0,
+    },
   },
 } as const satisfies Record<string, WorldPlan>;
 
 export type WorldId = keyof typeof WORLDS;
 export const WORLD_IDS = Object.keys(WORLDS) as WorldId[];
+export const isWorldId = (text: string): text is WorldId =>
+  (WORLD_IDS as readonly string[]).includes(text);
+
+const painted = new Map<WorldId, Uint8Array>();
+/**
+ * The map of a ready-made world, always as a new copy. Links only have its name, so a map that was
+ * released never changes. A better one needs another name.
+ */
+export function readyTerrain(id: WorldId): Uint8Array {
+  const { size, map, landscape }: WorldPlan = WORLDS[id];
+  const terrain = painted.get(id) ?? paintMap(size, map, landscape);
+  painted.set(id, terrain);
+  return terrain.slice();
+}
+
+/** The ready-made world that has exactly this map. */
+export function findWorld(size: WorldSize, terrain: Uint8Array): WorldId | undefined {
+  return WORLD_IDS.filter((id) => WORLDS[id].size === size).find((id) =>
+    readyTerrain(id).every((kind, at) => kind === terrain[at]),
+  );
+}
 
 /** A ready-made world. The map is always the same, but every seed is another story. */
 export function readyWorld(id: WorldId, seed: number): WorldSetup {
-  const { size, map, landscape, animals }: WorldPlan = WORLDS[id];
+  const { size, animals }: WorldPlan = WORLDS[id];
   return {
     seed,
     size,
     settings: DEFAULT_SETTINGS,
-    terrain: paintMap(size, map, landscape),
+    terrain: readyTerrain(id),
     animals: { ...animals },
   };
 }

@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { TERRAIN_COLORS } from '../view/ground.ts';
-import { getSprites } from '../view/sprites.ts';
+import { getSprites, typical, type Dressed } from '../view/sprites.ts';
 import {
+  TRAITS,
   Terrain,
   WORLD_SIZES,
   type GroundBrush,
@@ -11,15 +12,24 @@ import {
 
 function drawAnimal(
   context: CanvasRenderingContext2D,
-  species: Species,
-  adult: boolean,
+  who: Dressed,
   left: number,
   top: number,
 ): void {
   const { atlas, animal } = getSprites();
-  const { x, y, width, height } = animal(species, adult, 'stand', 1);
+  const { x, y, width, height } = animal(who, 'stand', 1);
   context.drawImage(atlas, x, y, width, height, left, top, width, height);
 }
+
+/** Flocks look like flocks. */
+const GROUPS = {
+  one: [[0, 0]],
+  flock: [
+    [7, 0],
+    [0, 4],
+    [10, 6],
+  ],
+} as const;
 
 /** An animal at the size of its drawing, without any background. */
 export function AnimalIcon({ species }: { species: Species }) {
@@ -27,52 +37,61 @@ export function AnimalIcon({ species }: { species: Species }) {
   useEffect(() => {
     const context = ref.current?.getContext('2d');
     if (!context) return;
-    const { width, height } = getSprites().animal(species, true, 'stand', 1);
-    context.canvas.width = width;
-    context.canvas.height = height;
-    drawAnimal(context, species, true, 0, 0);
+    const { width, height } = getSprites().animal(typical(species), 'stand', 1);
+    const places = GROUPS[TRAITS[species].flock ? 'flock' : 'one'];
+    context.canvas.width = width + Math.max(...places.map(([x]) => x));
+    context.canvas.height = height + Math.max(...places.map(([, y]) => y));
+    for (const [x, y] of places) drawAnimal(context, typical(species), x, y);
   }, [species]);
   return <canvas ref={ref} aria-hidden="true" className="[image-rendering:pixelated]" />;
 }
 
+const GROUND_ICON = 24;
 /** A piece of the ground, with what stands on it. */
 export function GroundIcon({ ground }: { ground: GroundBrush }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const context = ref.current?.getContext('2d');
     if (!context) return;
-    const { atlas, trees, bushes, rock } = getSprites();
-    const standing = { tree: trees[0], bush: bushes.at(-1), rock };
+    const { atlas, plants } = getSprites();
+    const { trees, bushes, rocks } = plants.plain;
+    const standing = { tree: trees.linden.green, bush: bushes[0]?.at(-1), rock: rocks[0] };
     const sprite = ground in standing ? standing[ground as keyof typeof standing] : undefined;
     context.fillStyle = TERRAIN_COLORS[sprite ? Terrain.meadow : Terrain[ground]] ?? '';
-    context.fillRect(0, 0, 20, 20);
+    context.fillRect(0, 0, GROUND_ICON, GROUND_ICON);
     if (!sprite) return;
     const { x, y, width, height } = sprite;
-    const [left, top] = [Math.floor((20 - width) / 2), Math.floor((20 - height) / 2)];
-    context.drawImage(atlas, x, y, width, height, left, top, width, height);
+    const [left, top] = [width, height].map((side) => Math.floor((GROUND_ICON - side) / 2));
+    context.drawImage(atlas, x, y, width, height, left ?? 0, top ?? 0, width, height);
   }, [ground]);
   return (
     <canvas
       ref={ref}
-      width={20}
-      height={20}
+      width={GROUND_ICON}
+      height={GROUND_ICON}
       aria-hidden="true"
       className="size-6 rounded-sm border border-field [image-rendering:pixelated]"
     />
   );
 }
 
-/** The drawing of an animal on a piece of meadow. */
-export function Portrait({ species, adult }: { species: Species; adult: boolean }) {
+/** The drawing of an animal on a piece of the ground where it lives. */
+export function Portrait({ species, adult, shade, pattern, build }: Dressed) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const context = ref.current?.getContext('2d');
     if (!context) return;
-    const { width, height } = getSprites().animal(species, adult, 'stand', 1);
-    context.fillStyle = '#84a852';
+    const who = { species, adult, shade, pattern, build };
+    const { width, height } = getSprites().animal(who, 'stand', 1);
+    const { lives, flock } = TRAITS[species];
+    context.fillStyle = TERRAIN_COLORS[lives === 'water' ? Terrain.water : Terrain.meadow] ?? '';
     context.fillRect(0, 0, 25, 20);
-    drawAnimal(context, species, adult, Math.round((25 - width) / 2), 18 - height);
-  }, [species, adult]);
+    if (!flock) {
+      drawAnimal(context, who, Math.round((25 - width) / 2), 18 - height);
+      return;
+    }
+    for (const [x, y] of GROUPS.flock) drawAnimal(context, who, x + 4, y + 4);
+  }, [species, adult, shade, pattern, build]);
   return (
     <canvas
       ref={ref}

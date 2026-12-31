@@ -9,18 +9,40 @@ import {
 } from '../sim/index.ts';
 import { Button, PANEL } from './controls.tsx';
 import { Icon } from './icons.tsx';
+import type { Sound } from './useSound.ts';
+import { VolumeSlider } from './VolumeSlider.tsx';
 
 interface SettingsPanelProps {
   settings: Settings;
   onChange: (settings: Settings) => void;
+  sound: Sound;
+  /** Whether it is never dark on the map. */
+  alwaysDay: boolean;
+  onAlwaysDay: (alwaysDay: boolean) => void;
+  /** Whether the user wants the plain drawing, and whether there is a choice at all. */
+  simple: boolean;
+  capable: boolean;
+  onSimple: (simple: boolean) => void;
   onClose: () => void;
 }
 
 const STEP = 10;
-type PercentName = Exclude<SettingName, 'arrivals'>;
-const PERCENTS = SETTING_NAMES.filter((name): name is PercentName => name !== 'arrivals');
+type PercentName = Exclude<SettingName, 'arrivals' | 'disasters'>;
+const PERCENTS = SETTING_NAMES.filter(
+  (name): name is PercentName => name !== 'arrivals' && name !== 'disasters',
+);
 
-export function SettingsPanel({ settings, onChange, onClose }: SettingsPanelProps) {
+export function SettingsPanel({
+  settings,
+  onChange,
+  sound,
+  alwaysDay,
+  onAlwaysDay,
+  simple,
+  capable,
+  onSimple,
+  onClose,
+}: SettingsPanelProps) {
   const { t } = useI18n();
   const isDefault = SETTING_NAMES.every((name) => settings[name] === DEFAULT_SETTINGS[name]);
   return (
@@ -35,6 +57,7 @@ export function SettingsPanel({ settings, onChange, onClose }: SettingsPanelProp
         </Button>
       </div>
       <div className="space-y-1 overflow-y-auto px-2 pb-2 text-sm">
+        <h3 className="font-serif text-base font-semibold">{t('settings.nature')}</h3>
         {PERCENTS.map((name) => (
           <Slider
             key={name}
@@ -56,6 +79,21 @@ export function SettingsPanel({ settings, onChange, onClose }: SettingsPanelProp
           />
           {t('settings.arrivals')}
         </label>
+        <label className="flex min-h-11 items-center gap-3 font-semibold">
+          <input
+            type="checkbox"
+            checked={settings.disasters === 1}
+            aria-describedby="setting-disasters-hint"
+            onChange={(event) => {
+              onChange({ ...settings, disasters: event.target.checked ? 1 : 0 });
+            }}
+            className="size-5 shrink-0 accent-leaf"
+          />
+          {t('settings.disasters')}
+        </label>
+        <p id="setting-disasters-hint" className="-mt-1 mb-2">
+          {t('settings.disasters.hint')}
+        </p>
         <Button
           aria-disabled={isDefault}
           onClick={() => {
@@ -65,6 +103,62 @@ export function SettingsPanel({ settings, onChange, onClose }: SettingsPanelProp
         >
           {t('settings.reset')}
         </Button>
+        <h3 className="border-t border-line pt-3 font-serif text-base font-semibold not-first:mt-4">
+          {t('settings.view')}
+        </h3>
+        <label className="flex min-h-11 items-center gap-3 font-semibold">
+          <input
+            type="checkbox"
+            checked={alwaysDay}
+            aria-describedby="setting-day-hint"
+            onChange={(event) => {
+              onAlwaysDay(event.target.checked);
+            }}
+            className="size-5 shrink-0 accent-leaf"
+          />
+          {t('settings.day')}
+        </label>
+        <p id="setting-day-hint" className="-mt-1 mb-2">
+          {t('settings.day.hint')}
+        </p>
+        <label className="flex min-h-11 items-center gap-3 font-semibold">
+          <input
+            type="checkbox"
+            checked={simple || !capable}
+            aria-disabled={!capable}
+            aria-describedby="setting-simple-hint"
+            onChange={(event) => {
+              if (capable) onSimple(event.target.checked);
+            }}
+            className="size-5 shrink-0 accent-leaf aria-disabled:opacity-60"
+          />
+          {t('settings.simple')}
+        </label>
+        <p id="setting-simple-hint" className="-mt-1">
+          {t(capable ? 'settings.simple.hint' : 'settings.simple.only')}
+        </p>
+        <h3 className="mt-4 border-t border-line pt-3 font-serif text-base font-semibold">
+          {t('settings.sound')}
+        </h3>
+        <label className="flex min-h-11 items-center gap-3 font-semibold">
+          <input
+            type="checkbox"
+            checked={sound.status === 'on'}
+            aria-disabled={sound.status === 'broken'}
+            aria-describedby="setting-sound-hint"
+            onChange={sound.toggle}
+            className="size-5 shrink-0 accent-leaf aria-disabled:opacity-60"
+          />
+          {t('sound.label')}
+        </label>
+        <div aria-hidden="true" className="flex justify-between gap-2 font-semibold">
+          <span>{t('sound.volume')}</span>
+          <span className="tabular-nums">{t('settings.percent', { value: sound.volume })}</span>
+        </div>
+        <VolumeSlider volume={sound.volume} onVolume={sound.setVolume} className="w-full" />
+        <p id="setting-sound-hint">
+          {t(sound.status === 'broken' ? 'sound.broken' : 'sound.hint')}
+        </p>
       </div>
     </section>
   );

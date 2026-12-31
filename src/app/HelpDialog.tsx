@@ -12,8 +12,13 @@ export function HelpDialog({ ref }: { ref: RefObject<HTMLDialogElement | null> }
       <div className="mt-3 space-y-3">
         <p>{t('help.body')}</p>
         <p>{t('help.follow')}</p>
+        <p>{t('help.family')}</p>
         <p>{t('help.move')}</p>
         <p>{t('help.brush')}</p>
+        <p>{t('help.seasons')}</p>
+        <p>{t('help.disasters')}</p>
+        <p>{t('help.sound')}</p>
+        <p>{t('help.cinema')}</p>
         <p>{t('help.log')}</p>
         <p>{t('help.panels')}</p>
         <p>{t('help.save')}</p>

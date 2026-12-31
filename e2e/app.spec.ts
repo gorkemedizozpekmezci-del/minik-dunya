@@ -4,6 +4,16 @@ import { expect, test, type Page } from '@playwright/test';
 import { build } from 'vite';
 import { writeLink } from '../src/share/link.ts';
 import { GOLDEN } from '../src/sim/golden.ts';
+import {
+  SPECIES,
+  Terrain,
+  createWorld,
+  forSpecies,
+  stepWorld,
+  takeSnapshot,
+  type Species,
+} from '../src/sim/index.ts';
+import { newSave, toSaveData } from '../src/share/save.ts';
 import { readyWorld } from '../src/worlds/index.ts';
 
 const map = (page: Page) => page.getByRole('application', { name: 'Map' });
@@ -15,9 +25,13 @@ const worlds = (page: Page) => page.getByRole('dialog', { name: 'Worlds' });
 const saved = (page: Page, name: string) =>
   worlds(page).getByRole('listitem', { name, exact: true });
 
+/** Several browsers that start at the same time keep a small computer busy for a while. */
+const expectReady = (page: Page) =>
+  expect(page.getByText('Getting the world ready…')).toBeHidden({ timeout: 20_000 });
+
 async function open(page: Page): Promise<void> {
   await page.goto('/');
-  await expect(page.getByText('Getting the world ready…')).toBeHidden();
+  await expectReady(page);
 }
 
 /**
@@ -27,13 +41,49 @@ async function open(page: Page): Promise<void> {
 async function openKnown(page: Page): Promise<void> {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto(`/${await writeLink(readyWorld('lakeside', 7))}`);
-  await expect(page.getByText('Getting the world ready…')).toBeHidden();
+  await expectReady(page);
   await button(page, 'Close the message').click();
 }
 
-/** What is on the map at this moment. */
-const glance = (page: Page) =>
-  map(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+/** What is on the map at this moment, without the controls. */
+const glance = async (page: Page) =>
+  (
+    await map(page).screenshot({ style: 'main > :not([role=application]) { visibility: hidden }' })
+  ).toString('base64');
+
+/** Who draws the map: `swift` with the graphics card, or `plain` without it. */
+const painter = (page: Page) => map(page).locator('canvas');
+
+/**
+ * Which share of the pixels of two images is clearly different, in percent, or clearly brighter in
+ * the first one.
+ */
+const difference = (page: Page, one: string, other: string, only?: 'brighter') =>
+  page.evaluate(
+    async ([only, ...images]) => {
+      const [a, b] = await Promise.all(
+        images.map(async (image) => {
+          const picture = new Image();
+          picture.src = `data:image/png;base64,${image}`;
+          await picture.decode();
+          const canvas = document.createElement('canvas');
+          canvas.width = picture.width;
+          canvas.height = picture.height;
+          const context = canvas.getContext('2d');
+          context?.drawImage(picture, 0, 0);
+          return context?.getImageData(0, 0, canvas.width, canvas.height).data ?? [];
+        }),
+      );
+      if (!a?.length || a.length !== b?.length) throw new Error('These cannot be compared');
+      let count = 0;
+      for (let at = 0; at < a.length; at += 4) {
+        const apart = [0, 1, 2].map((part) => (a[at + part] ?? 0) - (b[at + part] ?? 0));
+        if (Math.max(...(only ? apart : apart.map(Math.abs))) > 24) count++;
+      }
+      return (count / (a.length / 4)) * 100;
+    },
+    [only ?? '', one, other],
+  );
 
 /** What is on the map of a paused world, when the camera has come to rest. Slow computers need longer. */
 async function look(page: Page): Promise<string> {
@@ -47,6 +97,104 @@ async function look(page: Page): Promise<string> {
   }
   throw new Error('The map does not come to rest');
 }
+
+/**
+ * The largest share of any part of the map that gets clearly brighter at once, or clearly darker,
+ * within two seconds. An animal that moves does both: it covers one place and leaves another.
+ */
+const strongestFlash = (page: Page) =>
+  painter(page).evaluate(async (canvas: HTMLCanvasElement) => {
+    const small = document.createElement('canvas');
+    small.width = 160;
+    small.height = 100;
+    const context = small.getContext('2d', { willReadFrequently: true });
+    if (!context) throw new Error('No canvas');
+    const light = (value: number) => (value / 255) ** 2.2;
+    let before: number[] = [];
+    let most = 0;
+    for (let i = 0; i < 25; i++) {
+      await new Promise((done) => setTimeout(done, 80));
+      await new Promise(requestAnimationFrame);
+      context.drawImage(canvas, 0, 0, 160, 100);
+      const { data } = context.getImageData(0, 0, 160, 100);
+      const now = Array.from(
+        { length: 16_000 },
+        (_, index) =>
+          0.2126 * light(data[index * 4] ?? 0) +
+          0.7152 * light(data[index * 4 + 1] ?? 0) +
+          0.0722 * light(data[index * 4 + 2] ?? 0),
+      );
+      // First what gets brighter, then what gets darker.
+      const parts = new Array<number>(32).fill(0);
+      before.forEach((value, index) => {
+        const change = (now[index] ?? 0) - value;
+        if (Math.abs(change) < 0.1) return;
+        const part =
+          (change > 0 ? 0 : 16) + Math.floor((index % 160) / 40) + Math.floor(index / 160 / 25) * 4;
+        parts[part] = (parts[part] ?? 0) + 1 / 1000;
+      });
+      if (before.length > 0) most = Math.max(most, ...parts);
+      before = now;
+    }
+    return most;
+  });
+
+/** Ticks of a day at 1x, and of a year. */
+const [DAY, YEAR] = [1200, 9600];
+const WINTER = (YEAR * 3) / 4;
+
+/** Opens a paused world as it is at some time, from a file. It has `lived` for some ticks. */
+async function openAt(
+  page: Page,
+  tick: number,
+  setup = readyWorld('lakeside', 7),
+  lived = 600,
+): Promise<void> {
+  const world = createWorld(setup);
+  world.tick = Math.max(0, tick - lived);
+  while (world.tick < tick) stepWorld(world);
+  const save = newSave('Later', setup);
+  const samples = Math.floor(tick / 50) + 1;
+  const counts = forSpecies((species) => new Array<number>(samples).fill(setup.animals[species]));
+  const history = { interval: 50, counts };
+  const data = toSaveData({ ...save, world: takeSnapshot(world), history });
+  await openKnown(page);
+  await button(page, 'Worlds').click();
+  await page.getByTestId('file').setInputFiles({
+    name: 'later.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(data)),
+  });
+  await expect(worlds(page)).toBeHidden();
+}
+
+/** Shows the brushes for the ground, for animals or for the weather. */
+async function openBrushes(
+  page: Page,
+  group: 'Ground' | 'Animals' | 'Forces of nature',
+): Promise<void> {
+  if (await page.getByRole('region', { name: 'Brushes' }).isHidden()) {
+    await button(page, 'Brushes').click();
+  }
+  await button(page, group).click();
+}
+
+/** How many there are of the species, in the order of the list. */
+const counts = (page: Page) =>
+  page.getByLabel('Population', { exact: true }).getByRole('definition');
+const countOf = (page: Page, species: Species) => counts(page).nth(SPECIES.indexOf(species));
+const texts = (animals: Partial<Record<Species, number>>) =>
+  SPECIES.map((species) => String(animals[species] ?? 0));
+
+/** Clouds take away the shadows that only the graphics card draws. */
+async function letItRain(page: Page): Promise<void> {
+  await openBrushes(page, 'Forces of nature');
+  await button(page, 'Rain').click();
+  await expect(page.getByLabel('Season and weather')).toContainText('Rain');
+  await button(page, 'Brushes').click();
+}
+
+const sky = (page: Page) => page.getByLabel('Season and weather').getByRole('definition');
 
 async function expectMotion(page: Page): Promise<void> {
   const before = await glance(page);
@@ -168,14 +316,16 @@ test('everything works with the keyboard', async ({ page }) => {
   const track = button(page, 'Track');
   await expect(track).toHaveAttribute('aria-pressed', 'true');
   const here = await look(page);
-  // One of them always leads away from the edge of the map.
-  for (const key of ['ArrowLeft', 'ArrowDown']) {
+  const hold = async (key: string) => {
     await page.keyboard.down(key);
     await page.waitForTimeout(400);
     await page.keyboard.up(key);
-  }
+    return look(page);
+  };
+  // At the left edge of the map, only the other way is left.
+  let there = await hold('ArrowLeft');
   await expect(track).toHaveAttribute('aria-pressed', 'false');
-  const there = await look(page);
+  if (there === here) there = await hold('ArrowRight');
   expect(there).not.toBe(here);
   await page.keyboard.press('+');
   expect(await look(page)).not.toBe(there);
@@ -186,8 +336,7 @@ test('everything works with the keyboard', async ({ page }) => {
 
 test('another world can be chosen', async ({ page }) => {
   await open(page);
-  const population = page.getByLabel('Population', { exact: true });
-  await expect(population.getByRole('definition').first()).not.toHaveText('0');
+  await expect(counts(page).first()).not.toHaveText('0');
   await button(page, 'Follow the next animal').click();
   const before = await glance(page);
 
@@ -203,33 +352,34 @@ test('another world can be chosen', async ({ page }) => {
   await dialog.getByRole('button', { name: 'Empty Land' }).click();
   await expect(dialog).toBeHidden();
   await expect(card(page)).toBeHidden();
-  await expect(population.getByRole('definition')).toHaveText(['0', '0', '0', '0']);
+  await expect(counts(page)).toHaveText(texts({}));
   expect(await glance(page)).not.toBe(before);
   await expect(map(page)).toBeFocused();
 
   // Rabbits are the first to come.
   await button(page, '5×').click();
-  await expect(population.getByRole('definition').first()).not.toHaveText('0', { timeout: 15_000 });
+  await expect(counts(page).first()).not.toHaveText('0', { timeout: 15_000 });
 
   // The largest map after a smaller one.
   await button(page, 'Worlds').click();
   await dialog.getByRole('button', { name: 'Islands' }).click();
-  await expect(population.getByRole('definition').nth(3)).not.toHaveText('0');
+  await expect(countOf(page, 'wolf')).not.toHaveText('0');
   await expectMotion(page);
 });
 
 test('brushes change the world, and an undo takes it back', async ({ page }) => {
   await openKnown(page);
   const before = await look(page);
-  const wolves = page.getByLabel('Population', { exact: true }).getByRole('definition').nth(3);
+  const wolves = countOf(page, 'wolf');
   const count = Number(await wolves.innerText());
 
-  await button(page, 'Brushes').click();
+  await openBrushes(page, 'Ground');
   await expect(button(page, 'Undo')).toHaveAttribute('aria-disabled', 'true');
   await button(page, 'Sand').click();
-  await page.mouse.move(400, 300);
+  // On the meadow. Fish would have to make room, and stay where they went.
+  await page.mouse.move(800, 440);
   await page.mouse.down();
-  await page.mouse.move(700, 420, { steps: 3 });
+  await page.mouse.move(1060, 620, { steps: 3 });
   await page.mouse.up();
   await expect(button(page, 'Undo')).toHaveAttribute('aria-disabled', 'false');
   await button(page, 'Brushes').click();
@@ -242,9 +392,9 @@ test('brushes change the world, and an undo takes it back', async ({ page }) => 
   await page.keyboard.press('Control+z');
   expect(await look(page)).toBe(before);
 
-  await button(page, 'Brushes').click();
+  await openBrushes(page, 'Animals');
   await button(page, 'Add a wolf').click();
-  await map(page).click({ position: { x: 550, y: 360 } });
+  await map(page).click({ position: { x: 850, y: 480 } });
   await expect(wolves).toHaveText(String(count + 1));
   // The other button of the mouse still moves the map.
   const here = await look(page);
@@ -260,7 +410,7 @@ test('brushes change the world, and an undo takes it back', async ({ page }) => 
 
   await button(page, 'Take animals away').click();
   await button(page, 'Large').click();
-  await map(page).click({ position: { x: 550, y: 360 } });
+  await map(page).click({ position: { x: 850, y: 480 } });
   await expect(wolves).not.toHaveText(String(count + 1));
   await button(page, 'Undo').click();
   await expect(wolves).toHaveText(String(count + 1));
@@ -271,7 +421,7 @@ test('brushes change the world, and an undo takes it back', async ({ page }) => 
 
 test('brushes work with the keyboard', async ({ page }) => {
   await openKnown(page);
-  await button(page, 'Brushes').click();
+  await openBrushes(page, 'Ground');
   await button(page, 'Rock').focus();
   await page.keyboard.press('Enter');
   await button(page, 'Small').focus();
@@ -309,7 +459,7 @@ test('brushes work with the keyboard', async ({ page }) => {
 test('fire spreads until it rains, nothing flashes, and the log leads there', async ({ page }) => {
   await openKnown(page);
   await button(page, 'Play').click();
-  await button(page, 'Brushes').click();
+  await openBrushes(page, 'Forces of nature');
   await button(page, 'Drought').click();
   await expect(button(page, 'Drought')).toHaveAttribute('aria-pressed', 'true');
   await button(page, 'Fire').click();
@@ -318,47 +468,17 @@ test('fire spreads until it rains, nothing flashes, and the log leads there', as
   await button(page, '5×').click();
   await page.waitForTimeout(2500);
 
-  // No more than a quarter of any part of the screen may get clearly brighter or darker at once.
-  const flash = await map(page).evaluate(async (canvas: HTMLCanvasElement) => {
-    const small = document.createElement('canvas');
-    small.width = 160;
-    small.height = 100;
-    const context = small.getContext('2d', { willReadFrequently: true });
-    if (!context) throw new Error('No canvas');
-    const light = (value: number) => (value / 255) ** 2.2;
-    let before: number[] = [];
-    let most = 0;
-    for (let i = 0; i < 25; i++) {
-      await new Promise((done) => setTimeout(done, 80));
-      await new Promise(requestAnimationFrame);
-      context.drawImage(canvas, 0, 0, 160, 100);
-      const { data } = context.getImageData(0, 0, 160, 100);
-      const now = Array.from(
-        { length: 16_000 },
-        (_, index) =>
-          0.2126 * light(data[index * 4] ?? 0) +
-          0.7152 * light(data[index * 4 + 1] ?? 0) +
-          0.0722 * light(data[index * 4 + 2] ?? 0),
-      );
-      const parts = new Array<number>(16).fill(0);
-      before.forEach((value, index) => {
-        if (Math.abs(value - (now[index] ?? 0)) < 0.1) return;
-        const part = Math.floor((index % 160) / 40) + Math.floor(index / 160 / 25) * 4;
-        parts[part] = (parts[part] ?? 0) + 1 / 1000;
-      });
-      if (before.length > 0) most = Math.max(most, ...parts);
-      before = now;
-    }
-    return most;
-  });
-  expect(flash).toBeLessThan(0.25);
+  expect(await strongestFlash(page)).toBeLessThan(0.25);
 
   await button(page, 'Rain').click();
   await expect(button(page, 'Rain')).toHaveAttribute('aria-pressed', 'true');
   await expect(button(page, 'Drought')).toHaveAttribute('aria-pressed', 'false');
   await button(page, 'World log').click();
   const log = page.getByRole('region', { name: 'World log' });
-  await expect(log.getByRole('button', { name: /The fire is out/ })).toBeVisible();
+  // Rain needs up to 250 ticks for it, which are five seconds.
+  await expect(log.getByRole('button', { name: /The fire is out/ })).toBeVisible({
+    timeout: 20_000,
+  });
   await expect(log.getByText('It started to rain.')).toBeVisible();
   await button(page, 'Pause').click();
   await button(page, 'Fire').click();
@@ -386,9 +506,9 @@ test('a world goes on after a reload, with the names that were given', async ({ 
   await expect(button(page, 'Rename')).toBeFocused();
 
   // A stroke, to see whether Ctrl+Z in the field leaves it alone.
-  await button(page, 'Brushes').click();
+  await openBrushes(page, 'Animals');
   await button(page, 'Add a wolf').click();
-  const wolves = page.getByLabel('Population', { exact: true }).getByRole('definition').nth(3);
+  const wolves = countOf(page, 'wolf');
   const count = Number(await wolves.innerText());
   await map(page).click({ position: { x: 640, y: 360 } });
   await map(page).click({ position: { x: 660, y: 330 } });
@@ -434,7 +554,7 @@ test('worlds can be saved to a file and opened again, but not from a wrong one',
   page,
 }) => {
   await open(page);
-  await button(page, 'Settings of nature').click();
+  await button(page, 'Settings').click();
   const growth = page.getByRole('slider', { name: 'Plants' });
   await growth.focus();
   await page.keyboard.press('End');
@@ -466,8 +586,8 @@ test('worlds can be saved to a file and opened again, but not from a wrong one',
   for (const [content, message] of [
     ['{"format":"minik-dunya"}', 'damaged'],
     [text.replace('"growth":200', '"growth":201'), 'damaged'],
-    [text.replace('"version":1', '"version":2'), 'newer version'],
-    [text + ' '.repeat(3_000_000), 'too large'],
+    [text.replace('"version":2', '"version":3'), 'newer version'],
+    [text + ' '.repeat(5_000_000), 'too large'],
   ] as const) {
     await upload(content);
     await expect(alert).toContainText(message);
@@ -505,7 +625,7 @@ test('a link starts the same world elsewhere, and leaves the own worlds alone', 
 }) => {
   await open(page);
   await button(page, 'Pause').click();
-  await button(page, 'Brushes').click();
+  await openBrushes(page, 'Ground');
   await button(page, 'Rock').click();
   await button(page, 'Large').click();
   await map(page).click({ position: { x: 640, y: 360 } });
@@ -525,9 +645,7 @@ test('a link starts the same world elsewhere, and leaves the own worlds alone', 
   await elsewhere.goto(link);
   await expect(elsewhere.getByRole('status').first()).toContainText('The shared world is open');
   expect(elsewhere.url()).not.toContain('#');
-  await expect(
-    elsewhere.getByLabel('Population', { exact: true }).getByRole('definition'),
-  ).toHaveText(['90', '24', '8', '6']);
+  await expect(counts(elsewhere)).toHaveText(texts(readyWorld('lakeside', 1).animals));
   const start = await look(elsewhere);
   // The same page is used again, with another link and with a broken one.
   await elsewhere.evaluate((next) => {
@@ -535,13 +653,102 @@ test('a link starts the same world elsewhere, and leaves the own worlds alone', 
   }, drawn);
   await expect.poll(() => look(elsewhere)).not.toBe(start);
   const before = await look(elsewhere);
-  await elsewhere.goto(link.replace('#world=1.', '#world=1.x'));
+  await elsewhere.goto(link.replace('#world=2.', '#world=2.x'));
   await expect(elsewhere.getByRole('alert')).toContainText('damaged');
   expect(await look(elsewhere)).toBe(before);
   await elsewhere.goto('about:blank');
-  await elsewhere.goto(link.replace('#world=1.', '#world=2.'));
+  await elsewhere.goto(link.replace('#world=2.', '#world=3.'));
   await expect(elsewhere.getByRole('alert')).toContainText('newer version');
   await context.close();
+});
+
+test('worlds of version 1 come along once', async ({ page }) => {
+  const example = (name: string) => readFile(`src/share/v1/${name}.json`, 'utf8');
+  const rows = await example('rows');
+  // The database of version 1, before the page has ever been opened with this version.
+  await page.route('**/before', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<title>Before</title>' }),
+  );
+  await page.goto('/before');
+  await page.evaluate(
+    (text) =>
+      new Promise<void>((done, fail) => {
+        const request = indexedDB.open('minik-dunya', 1);
+        request.onerror = () => {
+          fail(new Error('No database'));
+        };
+        request.onupgradeneeded = () => {
+          const { result } = request;
+          const store = result.createObjectStore('worlds', { keyPath: 'id', autoIncrement: true });
+          for (const row of JSON.parse(text) as object[]) store.put(row);
+        };
+        request.onsuccess = () => {
+          request.result.close();
+          done();
+        };
+      }),
+    rows,
+  );
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page);
+  await expect(page.getByRole('status').first()).toContainText('Your worlds have come along');
+  await button(page, 'Worlds').click();
+  await expect(saved(page, 'Forest')).toContainText('Open now');
+  await saved(page, 'Bizim göl').getByRole('button', { name: 'Bizim göl' }).click();
+  await expect(worlds(page)).toBeHidden();
+  await expect(counts(page)).toHaveText(texts({ rabbit: 202, deer: 32, fox: 14, wolf: 10 }));
+  await button(page, 'Follow the next animal').click();
+  await expect(card(page).getByRole('heading')).toHaveText('Şeker 🐰');
+  await button(page, 'Worlds').click();
+  const islands = saved(page, 'Islands').filter({ has: page.getByTitle('Delete') });
+  await islands.getByRole('button', { name: 'Delete' }).click();
+  await islands.getByRole('button', { name: 'Yes, delete' }).click();
+  await expect(islands).toHaveCount(0);
+  await page.reload();
+  await expectReady(page);
+  await button(page, 'Worlds').click();
+  await expect(saved(page, 'Bizim göl')).toContainText('Open now');
+  await expect(islands).toHaveCount(0);
+
+  // A file and a link from back then can be opened too.
+  await page.getByTestId('file').setInputFiles('src/share/v1/file.json');
+  await expect(worlds(page)).toBeHidden();
+  const { start } = JSON.parse(await example('links')) as { start: string };
+  await page.evaluate((hash) => {
+    window.location.hash = hash;
+  }, start);
+  await expect(page.getByRole('status').first()).toContainText('from the first version');
+  expect(errors).toEqual([]);
+});
+
+test('the largest world runs, can be drawn on, and has a short link', async ({ page }) => {
+  // It starts paused, so that nobody is born before the first look.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto(`/${await writeLink(readyWorld('wilderness', 7))}`);
+  await expect(counts(page)).toHaveText(texts(readyWorld('wilderness', 7).animals), {
+    timeout: 20_000,
+  });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await button(page, 'Play').click();
+  await expectMotion(page);
+  await button(page, 'Pause').click();
+  await button(page, 'Zoom out').click();
+  const before = await look(page);
+  await openBrushes(page, 'Ground');
+  await button(page, 'Sand').click();
+  await button(page, 'Large').click();
+  await map(page).click({ position: { x: 640, y: 360 } });
+  await expect(button(page, 'Undo')).toHaveAttribute('aria-disabled', 'false');
+  expect(await look(page)).not.toBe(before);
+  await button(page, 'Undo').click();
+  await button(page, 'Brushes').click();
+  expect(await look(page)).toBe(before);
+  await button(page, 'Worlds').click();
+  await saved(page, 'Shared world').getByRole('button', { name: 'Link' }).click();
+  const address = worlds(page).getByRole('textbox', { name: 'Address of the link' });
+  await expect(address).toHaveValue(/#world=2\.wilderness\.[\w.-]{1,80}$/);
 });
 
 test('two tabs do not write over each other', async ({ page, context }) => {
@@ -556,11 +763,29 @@ test('two tabs do not write over each other', async ({ page, context }) => {
   await page.close();
   // It takes a moment until the browser knows that the other tab is gone.
   await expect(async () => {
-    await saved(other, 'Lakeside')
-      .getByRole('button', { name: 'Lakeside' })
-      .click({ timeout: 1000 });
+    // The world may have come after the last look.
+    if (await worlds(other).isVisible()) {
+      await saved(other, 'Lakeside')
+        .getByRole('button', { name: 'Lakeside' })
+        .click({ timeout: 1000 });
+    }
     await expect(worlds(other)).toBeHidden({ timeout: 1000 });
   }).toPass();
+});
+
+test('a flock is one animal, wherever it is counted', async ({ page }) => {
+  const setup = readyWorld('lakeside', 7);
+  const animals = { ...forSpecies(() => 0), fish: 3 };
+  const quiet = { ...setup, animals, settings: { ...setup.settings, arrivals: 0 } };
+  await openAt(page, 300, quiet, 40);
+  // Three shoals of four fish each, or one more if one of them has split.
+  await expect(countOf(page, 'fish')).toHaveText(/^[3-6]$/);
+  await button(page, 'Follow the next animal').click();
+  await expect(card(page)).toContainText('Shoal of fish');
+  await expect(card(page).getByTestId('family')).toContainText('It counts as one animal.');
+  // Fish are never thirsty.
+  await expect(card(page).getByText('Food', { exact: true })).toBeVisible();
+  await expect(card(page).getByText('Water', { exact: true })).toBeHidden();
 });
 
 test('the chart shows the past, with the mouse and with the keyboard', async ({ page }) => {
@@ -573,26 +798,570 @@ test('the chart shows the past, with the mouse and with the keyboard', async ({ 
   await button(page, 'Pause').click();
   await expect(time).toHaveAttribute(
     'aria-valuetext',
-    /^Now, Rabbit \d+, Deer \d+, Fox \d+, Wolf \d+$/,
+    /^Now, Rabbit \d+, Squirrel \d+, Deer \d+, Wild boar \d+, Fox \d+, Wolf \d+, Bear \d+$/,
   );
   await time.focus();
   await page.keyboard.press('Home');
-  await expect(time).toHaveAttribute('aria-valuetext', 'Year 1, Rabbit 90, Deer 24, Fox 8, Wolf 6');
+  await expect(time).toHaveAttribute(
+    'aria-valuetext',
+    'Spring, year 1, Rabbit 90, Squirrel 24, Deer 24, Wild boar 12, Fox 8, Wolf 6, Bear 4',
+  );
   await page.keyboard.press('End');
   await expect(time).toHaveAttribute('aria-valuetext', /^Now/);
 
   const box = await time.locator('..').boundingBox();
   if (!box) throw new Error('The chart is not there');
   await page.mouse.move(box.x + 1, box.y + 20);
-  await expect(chart.getByText('Year 1', { exact: true })).toBeVisible();
+  await expect(chart.getByText('Spring, year 1', { exact: true })).toBeVisible();
   await expect(chart.getByText('90', { exact: true }).first()).toBeVisible();
   await page.mouse.move(box.x + 20, box.y - 200);
   await expect(chart.getByText('Now', { exact: true }).first()).toBeVisible();
+  for (const [group, species] of [
+    ['Air', 'Flock of songbirds 14, Hawk 4, Owl 4'],
+    ['Water', 'Shoal of fish 16, Duck 10, Frog 12'],
+  ] as const) {
+    await button(page, group).click();
+    await time.focus();
+    await page.keyboard.press('Home');
+    await expect(time).toHaveAttribute('aria-valuetext', `Spring, year 1, ${species}`);
+    await expect(chart.getByText('counts as one.')).toBeVisible();
+  }
+  await button(page, 'Land').click();
+  await expect(chart.getByText('counts as one.')).toBeHidden();
+  // The table has all of them.
   await chart.getByText('Summary table').click();
+  await expect(chart.getByRole('row')).toHaveCount(1 + SPECIES.length);
   await expect(chart.getByRole('row', { name: /^Deer 24 / })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(chart).toBeHidden();
   await expect(button(page, 'Population chart')).toBeFocused();
+});
+
+test('the simple view shows the same map, and is remembered', async ({ page }) => {
+  await openKnown(page);
+  await expect(painter(page)).toHaveAttribute('data-painter', 'swift');
+  await button(page, 'Settings').click();
+  const simple = page.getByRole('checkbox', { name: 'Simple view' });
+  /** Draws the same moment in both ways. */
+  const both = async () => {
+    await simple.uncheck();
+    await expect(painter(page)).toHaveAttribute('data-painter', 'swift');
+    const swift = await look(page);
+    await simple.check();
+    await expect(painter(page)).toHaveAttribute('data-painter', 'plain');
+    return [swift, await look(page)] as const;
+  };
+  const compare = async () => difference(page, ...(await both()));
+  // The sun only makes a difference with the graphics card: there are shadows, and nothing else.
+  const sunny = await both();
+  expect(await difference(page, ...sunny)).toBeGreaterThan(0.1);
+  expect(await difference(page, ...sunny)).toBeLessThan(5);
+  expect(await difference(page, ...sunny, 'brighter')).toBeLessThan(0.1);
+
+  await letItRain(page);
+  expect(await compare()).toBeLessThan(0.1);
+  // With a ring around an animal, and as close as it gets.
+  await button(page, 'Follow the next animal').click();
+  for (let i = 0; i < 4; i++) await button(page, 'Zoom in').click();
+  expect(await compare()).toBeLessThan(0.5);
+  // The whole map, where many pixels of the art share one of the screen.
+  for (let i = 0; i < 8; i++) await button(page, 'Zoom out').click();
+  expect(await compare()).toBeLessThan(12);
+
+  await page.reload();
+  await expectReady(page);
+  await expect(painter(page)).toHaveAttribute('data-painter', 'plain');
+});
+
+test('the map goes on when the graphics card is taken away', async ({ page }) => {
+  await openKnown(page);
+  await letItRain(page);
+  await expect(painter(page)).toHaveAttribute('data-painter', 'swift');
+  const before = await look(page);
+  const card = await painter(page).evaluateHandle((canvas: HTMLCanvasElement) => {
+    const extension = canvas.getContext('webgl2')?.getExtension('WEBGL_lose_context');
+    if (!extension) throw new Error('It cannot be taken away');
+    return extension;
+  });
+  await button(page, 'Settings').click();
+  await card.evaluate((extension) => {
+    extension.loseContext();
+  });
+  await expect(painter(page)).toHaveAttribute('data-painter', 'plain');
+  expect(await difference(page, before, await look(page))).toBeLessThan(0.1);
+  await expect(page.getByText('The graphics card cannot be used')).toBeVisible();
+
+  await card.evaluate((extension) => {
+    extension.restoreContext();
+  });
+  await expect(painter(page)).toHaveAttribute('data-painter', 'swift');
+  await expect(page.getByText('The graphics card cannot be used')).toBeHidden();
+  expect(await difference(page, before, await look(page))).toBeLessThan(0.1);
+  await button(page, 'Play').click();
+  await expectMotion(page);
+});
+
+test('the map is also drawn where there is no graphics card at all', async ({ page }) => {
+  await page.addInitScript(() => {
+    const canvas = HTMLCanvasElement.prototype;
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- It is always called on a canvas.
+    canvas.getContext = new Proxy(canvas.getContext, {
+      apply: (target, canvas, options) =>
+        options[0] === 'webgl2' ? null : (Reflect.apply(target, canvas, options) as unknown),
+    });
+  });
+  await open(page);
+  await expect(painter(page)).toHaveAttribute('data-painter', 'plain');
+  await expectMotion(page);
+  await button(page, 'Settings').click();
+  const simple = page.getByRole('checkbox', { name: 'Simple view' });
+  await expect(simple).toBeChecked();
+  await expect(simple).toHaveAttribute('aria-disabled', 'true');
+});
+
+test('the map is drawn without a graphics card that is too small for the animals', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const context = WebGL2RenderingContext.prototype;
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- It is always called on a context.
+    context.getParameter = new Proxy(context.getParameter, {
+      apply: (target, gl: WebGL2RenderingContext, options: [number]) =>
+        // Large enough for the map, but not for the drawings.
+        options[0] === gl.MAX_TEXTURE_SIZE ? 2000 : (Reflect.apply(target, gl, options) as unknown),
+    });
+  });
+  await open(page);
+  await expect(painter(page)).toHaveAttribute('data-painter', 'plain');
+  await expectMotion(page);
+});
+
+test('winter brings snow and ice, and the nights can be left out', async ({ page }) => {
+  // The second night of the winter.
+  await openAt(page, WINTER + DAY + 960);
+  await expect(sky(page).nth(0)).toHaveText('Winter');
+  await expect(sky(page).nth(1)).toHaveText('Night');
+  await expect(sky(page).last()).toHaveText(/wind|calm/i);
+  const night = await look(page);
+  await button(page, 'Settings').click();
+  const always = page.getByRole('checkbox', { name: 'Always daytime' });
+  await always.check();
+  const day = await look(page);
+  expect(await difference(page, night, day)).toBeGreaterThan(50);
+  // Only the picture has changed.
+  await expect(sky(page).nth(1)).toHaveText('Night');
+  await always.uncheck();
+  expect(await look(page)).toBe(night);
+
+  // Both ways to draw show the same winter.
+  await page.getByRole('checkbox', { name: 'Simple view' }).check();
+  await expect(painter(page)).toHaveAttribute('data-painter', 'plain');
+  expect(await difference(page, night, await look(page))).toBeLessThan(0.5);
+  await page.getByRole('checkbox', { name: 'Simple view' }).uncheck();
+  await always.check();
+  await button(page, 'Settings').click();
+  await page.reload();
+  await expectReady(page);
+  expect(await difference(page, day, await look(page))).toBeLessThan(0.5);
+
+  // The brush of the keyboard tells about the ice.
+  await openBrushes(page, 'Ground');
+  await button(page, 'Rock').click();
+  await map(page).focus();
+  const place = page.getByRole('status');
+  // It goes to the edge of a lake that is frozen there.
+  await page.keyboard.press('ArrowRight');
+  const [column = 0, row = 0] = ((await place.innerText()).match(/\d+/g) ?? []).map(Number);
+  const [right, down] = [27 - column, 16 - row];
+  for (let i = 0; i < Math.abs(right); i++) {
+    await page.keyboard.press(right > 0 ? 'ArrowRight' : 'ArrowLeft');
+  }
+  for (let i = 0; i < Math.abs(down); i++) {
+    await page.keyboard.press(down > 0 ? 'ArrowDown' : 'ArrowUp');
+  }
+  await expect(place).toHaveText('Ice, column 27, row 16');
+});
+
+test('nothing flashes when it gets dark, and when snow begins to fall', async ({ page }) => {
+  await openAt(page, WINTER + 700);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await button(page, '5×').click();
+  await button(page, 'Play').click();
+  const flashes = [await strongestFlash(page)];
+  await openBrushes(page, 'Forces of nature');
+  await button(page, 'Snow').click();
+  await expect(button(page, 'Snow')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByLabel('Season and weather')).toContainText('Snow');
+  flashes.push(await strongestFlash(page));
+  await button(page, 'Rain').click();
+  flashes.push(await strongestFlash(page));
+  expect(Math.max(...flashes)).toBeLessThan(0.25);
+});
+
+/** A dry land without any animals, where everything stays as it is. */
+const openQuiet = (page: Page, tick = 300, lived = 0) => {
+  const setup = readyWorld('empty', 7);
+  const settings = { ...setup.settings, arrivals: 0, disasters: 0 };
+  return openAt(page, tick, { ...setup, settings }, lived);
+};
+const disasterBar = (page: Page) => page.getByRole('region', { name: 'Disaster of now' });
+
+test('disasters come when they are called, can be calmed, and an undo repairs the land', async ({
+  page,
+}) => {
+  await openQuiet(page);
+  const before = await look(page);
+  await expect(disasterBar(page)).toBeHidden();
+  await openBrushes(page, 'Forces of nature');
+  await button(page, 'Thunderstorm').click();
+  await expect(disasterBar(page)).toContainText('There is a thunderstorm');
+  await expect(button(page, 'Thunderstorm')).toHaveAttribute('aria-pressed', 'true');
+  // There is only one at a time.
+  await button(page, 'Flood').click();
+  await expect(disasterBar(page)).toContainText('There is a flood');
+  await expect(button(page, 'Thunderstorm')).toHaveAttribute('aria-pressed', 'false');
+  await button(page, 'Undo').click();
+  await expect(disasterBar(page)).toBeHidden();
+  await button(page, 'Blizzard').click();
+  await expect(page.getByLabel('Season and weather')).toContainText('Snow');
+  await button(page, 'Calm it').click();
+  await expect(disasterBar(page)).toBeHidden();
+  await expect(map(page)).toBeFocused();
+  await expect(page.getByLabel('Season and weather')).not.toContainText('Snow');
+
+  // This one begins where the user wants it, and opens the ground at once.
+  await button(page, 'Earthquake').click();
+  await expect(page.getByText('Earthquake: click where it should begin.')).toBeVisible();
+  await map(page).click({ position: { x: 700, y: 330 } });
+  await expect(disasterBar(page)).toContainText('The earth is shaking');
+  await button(page, 'Brushes').click();
+  expect(await look(page)).not.toBe(before);
+  await button(page, 'Show').click();
+  await page.keyboard.press('Control+z');
+  await expect(disasterBar(page)).toBeHidden();
+  await button(page, 'World log').click();
+  const log = page.getByRole('region', { name: 'World log' });
+  await expect(log.getByRole('button', { name: /There was an earthquake/ })).toBeVisible();
+  for (const text of ['A thunderstorm came up.', 'The water is rising.', 'The blizzard is over.']) {
+    await expect(log.getByText(text)).toBeVisible();
+  }
+});
+
+test('no disaster flashes, not even lightning', async ({ page }) => {
+  await openQuiet(page);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await openBrushes(page, 'Forces of nature');
+  // The whole map, so that no bolt is missed.
+  for (let i = 0; i < 4; i++) await button(page, 'Zoom out').click();
+  await button(page, '5×').click();
+  await button(page, 'Play').click();
+  await button(page, 'Thunderstorm').click();
+  const flashes = [];
+  for (let i = 0; i < 3; i++) flashes.push(await strongestFlash(page));
+  await button(page, 'World log').click();
+  await button(page, '1×').click();
+  await button(page, 'Tornado').click();
+  await map(page).click({ position: { x: 500, y: 330 } });
+  flashes.push(await strongestFlash(page));
+  await button(page, 'Earthquake').click();
+  await map(page).click({ position: { x: 500, y: 330 } });
+  flashes.push(await strongestFlash(page));
+  expect(Math.max(...flashes)).toBeLessThan(0.25);
+});
+
+test('disasters are calm for those who prefer less motion', async ({ page }) => {
+  // In winter there is snow already, so a blizzard does not change the land.
+  await openQuiet(page, WINTER + 1500, 1200);
+  await button(page, 'Play').click();
+  await openBrushes(page, 'Forces of nature');
+  /** How much changes from one moment to the next, at most. */
+  const change = async () => {
+    const pictures = [];
+    for (let i = 0; i < 4; i++) {
+      pictures.push(await glance(page));
+      await page.waitForTimeout(150);
+    }
+    const [first = '', ...others] = pictures;
+    return Math.max(...(await Promise.all(others.map((other) => difference(page, first, other)))));
+  };
+  /** Starts it, waits until it is there, and looks. */
+  const shake = async () => {
+    await button(page, 'Earthquake').click();
+    await map(page).click({ position: { x: 640, y: 330 } });
+    await button(page, 'Earthquake').click();
+    await page.waitForTimeout(1500);
+    return change();
+  };
+  const blow = async () => {
+    await button(page, 'Blizzard').click();
+    await page.waitForTimeout(4000);
+    const changed = await change();
+    await button(page, 'Calm it').click();
+    return changed;
+  };
+  const still = [await shake(), await blow()];
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const lively = [await shake(), await blow()];
+  // Rocks still move, and cracks still open.
+  expect(still[0]).toBeLessThan((lively[0] ?? 0) / 3);
+  expect(still[1]).toBeLessThan((lively[1] ?? 0) / 2);
+});
+
+/** Keeps in mind which audio contexts there are, and how loud it is. */
+const watchSound = (page: Page) =>
+  page.addInitScript(() => {
+    const contexts: AudioContext[] = [];
+    const ears = new Map<BaseAudioContext, AnalyserNode>();
+    type Connect = (this: AudioNode, to: AudioNode) => AudioNode;
+    const connect = Reflect.get(AudioNode.prototype, 'connect') as Connect;
+    AudioNode.prototype.connect = function (this: AudioNode, to: AudioNode) {
+      if (to === this.context.destination) {
+        const ear = this.context.createAnalyser();
+        ears.set(this.context, ear);
+        connect.call(this, ear);
+      }
+      return connect.call(this, to);
+    } as typeof AudioNode.prototype.connect;
+    const Original = window.AudioContext;
+    window.AudioContext = class extends Original {
+      constructor(options?: AudioContextOptions) {
+        super(options);
+        contexts.push(this);
+      }
+    };
+    Object.assign(window, {
+      soundStates: () => contexts.map(({ state }) => state),
+      loudness: () => {
+        const ear = ears.get(contexts.at(-1) as AudioContext);
+        const wave = new Float32Array(ear?.fftSize ?? 0);
+        ear?.getFloatTimeDomainData(wave);
+        return Math.max(0, ...wave.map(Math.abs));
+      },
+    });
+  });
+type Listening = Window & { soundStates: () => string[]; loudness: () => number };
+const soundStates = (page: Page) =>
+  page.evaluate(() => (window as unknown as Listening).soundStates());
+const loudness = (page: Page) => page.evaluate(() => (window as unknown as Listening).loudness());
+
+test('there is only sound when the user wants it, and it leaves nothing behind', async ({
+  page,
+}) => {
+  const canPlay = await page.evaluate(() => 'AudioContext' in window);
+  test.skip(!canPlay, 'The WebKit of Playwright has no sound on Windows. Safari has.');
+  await watchSound(page);
+  await open(page);
+  const sound = button(page, 'Sounds of nature');
+  await expect(sound).toHaveAttribute('aria-pressed', 'false');
+  await map(page).click();
+  expect(await soundStates(page)).toEqual([]);
+
+  await sound.click();
+  await expect(sound).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => soundStates(page)).toEqual(['running']);
+  await expect.poll(() => loudness(page), { timeout: 20_000 }).toBeGreaterThan(0.0005);
+  const volume = page.getByRole('slider', { name: 'Volume' });
+  await expect(volume).toHaveValue('60');
+  await volume.fill('100');
+  for (let look = 0; look < 10; look++) {
+    expect(await loudness(page)).toBeLessThan(0.5);
+    await page.waitForTimeout(100);
+  }
+  await volume.fill('0');
+  await expect.poll(() => loudness(page)).toBeLessThan(0.0001);
+  await volume.fill('40');
+
+  // It rests with the world, and when nobody sees it.
+  await button(page, 'Pause').click();
+  await expect.poll(() => soundStates(page)).toEqual(['suspended']);
+  await button(page, 'Play').click();
+  await expect.poll(() => soundStates(page)).toEqual(['running']);
+  const hide = (hidden: boolean) =>
+    page.evaluate((hidden) => {
+      Object.defineProperty(document, 'hidden', { value: hidden, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, hidden);
+  await hide(true);
+  await expect.poll(() => soundStates(page)).toEqual(['suspended']);
+  await hide(false);
+  await expect.poll(() => soundStates(page)).toEqual(['running']);
+  await expect.poll(() => loudness(page)).toBeGreaterThan(0.0001);
+
+  await sound.click();
+  await expect.poll(() => soundStates(page)).toEqual(['closed']);
+  await sound.click();
+  await expect.poll(() => soundStates(page)).toEqual(['closed', 'running']);
+  // Changed one's mind before it was gone.
+  await sound.click();
+  await sound.click();
+  await page.waitForTimeout(1500);
+  expect(await soundStates(page)).toEqual(['closed', 'running']);
+
+  await page.reload();
+  await expectReady(page);
+  await expect(sound).toHaveAttribute('aria-pressed', 'false');
+  expect(await soundStates(page)).toEqual([]);
+  await button(page, 'Settings').click();
+  const settings = page.getByRole('region', { name: 'Settings' });
+  await expect(settings.getByRole('slider', { name: 'Volume' })).toHaveValue('40');
+  await settings.getByRole('checkbox', { name: 'Sounds of nature' }).check();
+  await expect(sound).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('a browser without sound shows the world all the same', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.addInitScript(() => {
+    Reflect.deleteProperty(window, 'AudioContext');
+  });
+  await open(page);
+  const sound = button(page, 'Sounds of nature');
+  await sound.click();
+  await expect(sound).toHaveAttribute('aria-disabled', 'true');
+  await expect(sound).toHaveAttribute('title', 'This browser cannot play sounds.');
+  await expect(sound).toHaveAttribute('aria-pressed', 'false');
+  await button(page, 'Pause').click();
+  await button(page, 'Play').click();
+  expect(errors).toEqual([]);
+});
+
+test('in cinema mode there is only the world, until H or Escape', async ({ page }) => {
+  await openKnown(page);
+  const exit = button(page, 'Show the controls');
+  await map(page).focus();
+  await page.keyboard.press('n');
+  const name = await card(page).getByRole('heading').innerText();
+  await page.keyboard.press('h');
+  await expect(exit).toBeVisible();
+  for (const gone of ['Settings', 'Play', 'Worlds']) await expect(button(page, gone)).toBeHidden();
+  await expect(card(page)).toBeHidden();
+  // After a while, the last buttons go away as well. The keyboard brings them back.
+  const bar = page.getByRole('group', { name: 'Cinema mode' });
+  await expect(bar).toHaveCSS('opacity', '0', { timeout: 10_000 });
+  await page.keyboard.press('Tab');
+  await expect(bar).toHaveCSS('opacity', '1');
+  await expect(button(page, 'Take a photo')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(exit).toBeHidden();
+  // Everything is as it was.
+  await expect(card(page).getByRole('heading')).toHaveText(name);
+  await expect(map(page)).toBeFocused();
+
+  await button(page, 'Cinema mode').click();
+  await exit.click();
+  await expect(button(page, 'Settings')).toBeVisible();
+
+  // While somebody writes, it is a letter.
+  await button(page, 'Rename').click();
+  await card(page).getByRole('textbox').fill('');
+  await page.keyboard.type('Heather');
+  await expect(card(page).getByRole('textbox')).toHaveValue('Heather');
+  await page.keyboard.press('Escape');
+  await button(page, 'Help').click();
+  await page.keyboard.press('h');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(exit).toBeHidden();
+});
+
+for (const way of ['swift', 'plain'] as const) {
+  test(`a photo shows the world and nothing else, drawn the ${way} way`, async ({ page }) => {
+    if (way === 'plain') {
+      await page.addInitScript(() => {
+        localStorage.setItem('minik-dunya.simple', 'yes');
+      });
+    }
+    await openKnown(page);
+    const drawn = await painter(page).getAttribute('data-painter');
+    test.skip(way === 'swift' && drawn !== way, 'There is no graphics card here.');
+    expect(drawn).toBe(way);
+    await button(page, 'Follow the next animal').click();
+    const ring = await look(page);
+    await page.keyboard.press('h');
+    // Then the frame of the focus is gone as well.
+    const bar = page.getByRole('group', { name: 'Cinema mode' });
+    await expect(bar).toHaveCSS('opacity', '0', { timeout: 10_000 });
+    const clean = await look(page);
+    expect(await difference(page, ring, clean)).toBeGreaterThan(0);
+    // Not only the first one.
+    for (let count = 0; count < 2; count++) {
+      // A move of the mouse brings the buttons back.
+      await page.mouse.move(300 + count, 300);
+      const download = page.waitForEvent('download');
+      await button(page, 'Take a photo').click();
+      const file = await download;
+      expect(file.suggestedFilename()).toBe('Shared world.png');
+      const photo = await readFile(await file.path());
+      expect(photo.subarray(1, 4).toString()).toBe('PNG');
+      expect(await difference(page, photo.toString('base64'), clean)).toBeLessThan(0.1);
+    }
+    await expect(page.getByText('The photo is downloaded.')).toBeVisible();
+    await page.keyboard.press('h');
+    await expect(card(page)).toBeVisible();
+    expect(await difference(page, clean, await look(page))).toBeGreaterThan(0);
+  });
+}
+
+test('plants, water and shadows only move for those who like it, and never flash', async ({
+  page,
+}) => {
+  // A windy wood without any animals.
+  const setup = readyWorld('empty', 7);
+  const wood = setup.terrain.map((kind, at) =>
+    kind === Terrain.meadow && at % 7 < 2 ? Terrain.tree : kind,
+  );
+  await openAt(page, 300, { ...setup, terrain: wood }, 0);
+  /** How much changes within a second and a half. */
+  const change = async () => {
+    const before = await glance(page);
+    await page.waitForTimeout(1500);
+    return difference(page, before, await glance(page));
+  };
+  await button(page, 'Play').click();
+  await page.waitForTimeout(500);
+  const still = await change();
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.waitForTimeout(1500);
+  const lively = await change();
+  expect(still).toBeLessThan(0.3);
+  expect(lively).toBeGreaterThan(1);
+  await button(page, '5×').click();
+  expect(await strongestFlash(page)).toBeLessThan(0.25);
+});
+
+test('the minimap shows where one is, and leads elsewhere', async ({ page }) => {
+  await openKnown(page);
+  const minimap = page.getByRole('img', { name: 'Minimap' });
+  const frame = minimap.locator('div');
+  const middle = async () => {
+    const [box, all] = [await frame.boundingBox(), await minimap.boundingBox()];
+    if (!box || !all) throw new Error('There is no minimap');
+    return {
+      x: (box.x + box.width / 2 - all.x) / all.width,
+      y: (box.y + box.height / 2 - all.y) / all.height,
+    };
+  };
+  const { width, height } = (await minimap.boundingBox()) ?? { width: 0, height: 0 };
+  const before = await look(page);
+  for (const [x, y] of [
+    [0.3, 0.6],
+    [0.7, 0.4],
+  ] as const) {
+    await minimap.click({ position: { x: x * width, y: y * height } });
+    await expect.poll(async () => (await middle()).x).toBeCloseTo(x, 1);
+    await expect.poll(async () => (await middle()).y).toBeCloseTo(y, 1);
+  }
+  expect(await look(page)).not.toBe(before);
+  // At the edge of the map, the camera stops.
+  await minimap.click({ position: { x: 5, y: 5 } });
+  await expect.poll(async () => (await middle()).x).toBeLessThan(0.25);
+  expect((await frame.boundingBox())?.x).toBeGreaterThanOrEqual(
+    ((await minimap.boundingBox())?.x ?? 0) - 1,
+  );
+
+  await button(page, 'Minimap').click();
+  await expect(minimap).toBeHidden();
+  await button(page, 'Minimap').click();
+  await expect(minimap).toBeVisible();
 });
 
 test('a world starts paused for those who prefer less motion', async ({ page }) => {
@@ -628,7 +1397,7 @@ test.describe('with two fingers', () => {
     await expect(card(page)).toBeHidden();
 
     // Also with a brush, which then does not paint. A tap does.
-    await button(page, 'Brushes').click();
+    await openBrushes(page, 'Ground');
     await button(page, 'Sand').click();
     await touch('touchStart', 60);
     for (let distance = 55; distance >= 20; distance -= 5) await touch('touchMove', distance);
@@ -644,10 +1413,17 @@ for (const [name, viewport] of [
   ['a narrow phone', { width: 360, height: 640 }],
 ] as const) {
   test(`it is accessible and fits on ${name}, in both languages`, async ({ page }) => {
+    // Two languages with a dozen checks each.
+    test.setTimeout(120_000);
     await page.setViewportSize(viewport);
     await open(page);
+    // On a phone, it only comes when it is asked for.
+    const minimap = page.getByRole('img', { name: 'Minimap' });
+    if (viewport.width < 1024) await button(page, 'Minimap').click();
+    await expect(minimap).toBeVisible();
     await button(page, 'Follow the next animal').click();
     await button(page, 'Pause').click();
+    await expect(page.getByLabel('Season and weather')).toBeVisible();
     const check = async () => {
       const { violations } = await new AxeBuilder({ page })
         .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'])
@@ -656,7 +1432,7 @@ for (const [name, viewport] of [
       const outside = await page.evaluate(() =>
         [
           ...document.querySelectorAll(
-            'button, select, input, output, svg, h1, h2, h3, p, dd, td, th',
+            'button, select, input, output, svg, h1, h2, h3, p, dl, dd, td, th, header > div',
           ),
         ]
           .filter((element) => element.checkVisibility() && !element.matches('.sr-only'))
@@ -673,13 +1449,17 @@ for (const [name, viewport] of [
       );
       expect(outside).toEqual([]);
     };
+    const map = page.getByRole('application');
     for (const [
       language,
       help,
       close,
       worldsName,
       brushes,
+      nature,
       rain,
+      quake,
+      calm,
       log,
       settings,
       chart,
@@ -692,9 +1472,12 @@ for (const [name, viewport] of [
         'Close',
         'Worlds',
         'Brushes',
+        'Forces of nature',
         'Rain',
+        'Earthquake',
+        'Calm it',
         'World log',
-        'Settings of nature',
+        'Settings',
         'Population chart',
         'Summary table',
         'Link',
@@ -705,9 +1488,12 @@ for (const [name, viewport] of [
         'Kapat',
         'Dünyalar',
         'Fırçalar',
+        'Doğa olayları',
         'Yağmur',
+        'Deprem',
+        'Dindir',
         'Dünya günlüğü',
-        'Doğa ayarları',
+        'Ayarlar',
         'Nüfus grafiği',
         'Özet tablo',
         'Bağlantı',
@@ -716,6 +1502,11 @@ for (const [name, viewport] of [
       await page.getByRole('combobox').selectOption(language);
       await expect(page.locator('html')).toHaveAttribute('lang', language);
       await check();
+      await map.focus();
+      await page.keyboard.press('h');
+      await expect(button(page, settings)).toBeHidden();
+      await check();
+      await page.keyboard.press('h');
       await button(page, help).click();
       await expect(page.getByRole('dialog')).toBeVisible();
       await check();
@@ -735,11 +1526,20 @@ for (const [name, viewport] of [
       await button(page, close).click();
       await expect(page.getByRole('dialog')).toBeHidden();
       await button(page, brushes).click();
+      await button(page, nature).click();
       await button(page, rain).click();
       await expect(button(page, rain)).toHaveAttribute('aria-pressed', 'true');
       await check();
       await button(page, rain).click();
       await expect(button(page, rain)).toHaveAttribute('aria-pressed', 'false');
+      // The longest message about a disaster, next to its buttons.
+      await button(page, quake).click();
+      await page
+        .getByRole('application')
+        .click({ position: { x: viewport.width / 2, y: viewport.height / 2 - 40 } });
+      await expect(button(page, calm)).toBeVisible();
+      await check();
+      await button(page, calm).click();
       await button(page, brushes).click();
       await button(page, log).click();
       await expect(page.getByRole('region', { name: log })).toBeVisible();

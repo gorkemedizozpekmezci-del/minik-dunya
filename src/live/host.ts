@@ -12,7 +12,7 @@ import type { FromWorker, Speed, ToWorker } from './protocol.ts';
 /** Runs a world and sends it to the screen, tick by tick. The worker is only a shell around it. */
 export class WorldHost {
   private world: World | undefined;
-  private looks = new Uint8Array();
+  private looks = new Uint16Array();
   private speed: Speed = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
   /** When the next tick is due. */
@@ -27,7 +27,7 @@ export class WorldHost {
         const world = restoreWorld(message.world);
         const { width, height } = world;
         this.world = world;
-        this.looks = Uint8Array.from(world.terrain, (_, at) => lookOf(world, at));
+        this.looks = Uint16Array.from(world.terrain, (_, at) => lookOf(world, at));
         this.spare = [];
         this.send({ type: 'world', width, height, looks: this.looks }, []);
         this.sendFrame(world);
@@ -51,14 +51,14 @@ export class WorldHost {
         break;
       case 'recycle':
         // One of the world before may still have been on its way. It could be too short.
-        if (this.world && message.frame.length === frameLength(this.world.terrain.length)) {
+        if (this.world && message.frame.length === frameLength(this.world)) {
           this.spare.push(message.frame);
         }
     }
   }
 
   private sendFrame(world: World): void {
-    const frame = this.spare.pop() ?? new Int32Array(frameLength(world.terrain.length));
+    const frame = this.spare.pop() ?? new Int32Array(frameLength(world));
     writeFrame(frame, world, this.looks);
     this.send({ type: 'frame', frame, events: world.events }, [frame.buffer]);
   }

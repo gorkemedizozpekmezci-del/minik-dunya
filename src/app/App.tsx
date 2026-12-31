@@ -9,27 +9,38 @@ import {
 import { useStore } from 'zustand';
 import { LANGUAGES, LANGUAGE_NAMES, createI18n, type Language } from '../i18n/index.ts';
 import { I18nContext } from '../i18n/useI18n.ts';
-import { SPECIES, type Brush, type BrushSize } from '../sim/index.ts';
-import { INITIAL_STATE, Stage, type StageState } from '../view/stage.ts';
+import type { BrushSize } from '../sim/index.ts';
+import { INITIAL_STATE, Stage, type StageState, type ToolKind } from '../view/stage.ts';
 import { AnimalCard } from './AnimalCard.tsx';
 import { ChartPanel } from './ChartPanel.tsx';
+import { CinemaBar } from './CinemaBar.tsx';
 import { Button, PANEL, Toolbar, type PlaySpeed } from './controls.tsx';
-import { AnimalIcon } from './Drawing.tsx';
+import { DisasterBar } from './DisasterBar.tsx';
+import { saveFile } from './files.ts';
 import { HelpDialog } from './HelpDialog.tsx';
 import { Icon } from './icons.tsx';
 import { loadLanguage, saveLanguage } from './language.ts';
 import { library } from './library.ts';
 import { LogPanel } from './LogPanel.tsx';
+import { Minimap } from './Minimap.tsx';
 import { createNameOf } from './names.ts';
 import { NoticeBar } from './NoticeBar.tsx';
 import { SettingsPanel } from './SettingsPanel.tsx';
+import { VolumeSlider } from './VolumeSlider.tsx';
+import { useSound } from './useSound.ts';
+import { Population } from './Population.tsx';
+import { SkyPanel } from './SkyPanel.tsx';
+import { loadChoice, saveChoice } from './stored.ts';
 import { cursorText, endingText } from './texts.ts';
 import { ToolTray } from './ToolTray.tsx';
-import { useMedia, usePageVisible } from './useBrowser.ts';
+import { useIdle, useMedia, usePageVisible } from './useBrowser.ts';
 import { WorldsDialog } from './WorldsDialog.tsx';
 
 /** Milliseconds between two saves of a world that is on the screen. */
 const SAVE_PAUSE = 10_000;
+
+/** Milliseconds without a move until the last buttons go away in cinema mode. */
+const IDLE = 4000;
 
 /** Fields where Escape and Ctrl+Z belong to the text. */
 const isTextField = (target: EventTarget | null) =>
@@ -51,18 +62,23 @@ export function App() {
     saveLanguage(language);
   }, [language, title]);
 
-  const canvas = useRef<HTMLCanvasElement>(null);
+  const map = useRef<HTMLDivElement>(null);
   const help = useRef<HTMLDialogElement>(null);
   const worlds = useRef<HTMLDialogElement>(null);
+  const [worldsSeen, setWorldsSeen] = useState(false);
   const current = useStore(library.store, (library) => library.current);
   const names = useStore(library.store, (library) => library.names);
+  const worldName = useStore(library.store, (library) => library.name);
   const notice = useStore(library.store, (library) => library.notice);
   const nameOf = createNameOf(names);
   const [stage, setStage] = useState<Stage | null>(null);
   const [state, setState] = useState<StageState>(INITIAL_STATE);
+  const [simple, setSimple] = useState(() => loadChoice('simple') === 'yes');
+  /** A new world begins with it, but a change of it is no reason to begin again. */
+  const isSimple = useEffectEvent(() => simple);
   useEffect(() => {
-    if (!canvas.current || !current) return;
-    const created = new Stage(canvas.current, current.save, setState);
+    if (!map.current || !current) return;
+    const created = new Stage(map.current, current.save, isSimple(), setState);
     const disconnect = library.connect(current, created);
     setStage(created);
     return () => {
@@ -94,18 +110,42 @@ export function App() {
     stage?.setLively(!calm);
   }, [stage, calm]);
 
+  useEffect(() => {
+    stage?.setSimple(simple);
+    saveChoice('simple', simple ? 'yes' : 'no');
+  }, [stage, simple]);
+  const [alwaysDay, setAlwaysDay] = useState(() => loadChoice('day') === 'yes');
+  useEffect(() => {
+    stage?.setAlwaysDay(alwaysDay);
+    saveChoice('day', alwaysDay ? 'yes' : 'no');
+  }, [stage, alwaysDay]);
+
+  /** Nothing but the world is on the screen. */
+  const [cinema, setCinema] = useState(false);
+  useEffect(() => {
+    stage?.setBare(cinema);
+  }, [stage, cinema]);
+
+  const idle = useIdle(IDLE);
+
+  const sound = useSound(stage, visible && !paused);
+
   const [side, setSide] = useState<Side | null>(null);
   const [drawer, setDrawer] = useState<Drawer | null>(null);
-  const [brush, setBrush] = useState<Brush | null>(null);
+  const [brush, setBrush] = useState<ToolKind | null>(null);
   const [size, setSize] = useState<BrushSize>(1);
   useEffect(() => {
     stage?.setTool(brush && { brush, size });
   }, [stage, brush, size]);
   /** Here a panel at the side and a drawer would cover each other. */
   const narrow = useMedia('(max-width: 1023px), (max-height: 500px)');
+  /** Until the user decides, it is there where it does not cover much. */
+  const [minimap, setMinimap] = useState<boolean | null>(null);
+  const showsMinimap = minimap ?? !narrow;
   const buttons = useRef(new Map<Side | Drawer, HTMLButtonElement | null>());
 
   const { chosen, other, ending, tracking, counts, status, weather, canUndo, cursor } = state;
+  const { disaster } = state;
   const togglePause = () => {
     setPaused(!paused);
   };
@@ -121,7 +161,7 @@ export function App() {
   const stopFollowing = () => {
     stage?.choose(0);
     // The button that was used is gone.
-    canvas.current?.focus();
+    map.current?.focus();
   };
 
   const openDrawer = (next: Drawer | null) => {
@@ -141,6 +181,18 @@ export function App() {
     openSide(null);
     if (side) buttons.current.get(side)?.focus();
   };
+  const switchCinema = (on: boolean) => {
+    if (on) setBrush(null);
+    setCinema(on);
+    // The button that was used is gone.
+    map.current?.focus();
+  };
+  const takePhoto = async () => {
+    const photo = await stage?.photograph();
+    if (!photo) return false;
+    saveFile(photo, worldName, 'png');
+    return true;
+  };
   const onKey = useEffectEvent((event: globalThis.KeyboardEvent) => {
     if (document.querySelector('dialog[open]') || isTextField(event.target)) return;
     const isZ = event.key.toLowerCase() === 'z';
@@ -148,8 +200,13 @@ export function App() {
       event.preventDefault();
       stage?.undo();
     }
+    const isPlain = !event.ctrlKey && !event.metaKey && !event.altKey && !event.repeat;
+    // In a list, a letter chooses what begins with it.
+    const isList = event.target instanceof HTMLSelectElement;
+    if (event.key.toLowerCase() === 'h' && isPlain && !isList) switchCinema(!cinema);
     if (event.key !== 'Escape') return;
-    if (brush) setBrush(null);
+    if (cinema) switchCinema(false);
+    else if (brush) setBrush(null);
     else if (drawer) closeDrawer();
     else if (chosen) stopFollowing();
     else if (side) closeSide();
@@ -199,125 +256,232 @@ export function App() {
     <I18nContext value={i18n}>
       <div className="fixed inset-0 overflow-hidden">
         <main>
-          <canvas
-            ref={canvas}
+          <div
+            ref={map}
             tabIndex={0}
             role="application"
             aria-label={t('map.label')}
             aria-describedby="map-help"
             onKeyDown={onMapKey}
-            className={`absolute inset-0 size-full touch-none bg-[#84a852] outline-offset-[-4px] select-none ${brush ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'}`}
+            className={`absolute inset-0 size-full touch-none bg-[#84a852] outline-offset-[-4px] select-none ${cinema && idle ? 'cursor-none outline-none' : brush ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'}`}
           />
           <p id="map-help" hidden>
             {t('map.help')}
           </p>
 
-          <div className="pointer-events-none absolute inset-x-2 top-2 space-y-2">
-            <header className="flex items-start justify-between gap-2">
-              <div className={`pointer-events-auto px-3 py-1.5 ${PANEL}`}>
-                <h1 className="font-serif text-lg leading-tight font-semibold">{t('app.name')}</h1>
-                <dl
-                  aria-label={t('counts.label')}
-                  className="grid grid-cols-2 gap-x-3 text-sm sm:flex sm:gap-x-4"
-                >
-                  {SPECIES.map((species) => (
-                    <div
-                      key={species}
-                      title={t(`species.${species}`)}
-                      className="flex h-5 items-center gap-1.5"
-                    >
-                      <dt className="flex w-5 justify-center">
-                        <AnimalIcon species={species} />
-                        <span className="sr-only">{t(`species.${species}`)}</span>
-                      </dt>
-                      <dd className="min-w-6 font-semibold tabular-nums">{counts[species]}</dd>
-                    </div>
-                  ))}
-                </dl>
-              </div>
-              <div className={`pointer-events-auto flex items-center p-1 ${PANEL}`}>
-                <select
-                  aria-label={t('app.language')}
-                  value={language}
-                  onChange={(event) => {
-                    setLanguage(event.target.value as Language);
-                  }}
-                  className="min-h-11 rounded-lg bg-paper px-2"
-                >
-                  {LANGUAGES.map((option) => (
-                    <option key={option} value={option}>
-                      {LANGUAGE_NAMES[option]}
-                    </option>
-                  ))}
-                </select>
-                <Button
-                  aria-label={t('worlds.open')}
-                  title={t('worlds.open')}
-                  onClick={() => {
-                    library.tell(null);
-                    void library.list();
-                    worlds.current?.showModal();
-                  }}
-                >
-                  <Icon shape="world" />
-                </Button>
-                <Button
-                  aria-label={t('controls.help')}
-                  title={t('controls.help')}
-                  onClick={() => help.current?.showModal()}
-                >
-                  ?
-                </Button>
-              </div>
-            </header>
-            {notice && <NoticeBar notice={notice} className="mx-auto" />}
-            <div className="flex items-start justify-between gap-2">
-              {/* On a phone there is only room for one of the card, the panels and the drawers. */}
-              <div
-                className={`min-w-0 flex-1 ${side || drawer ? 'max-sm:hidden short:hidden' : ''}`}
-              >
-                {chosen && (
-                  <AnimalCard
-                    key={chosen.id}
-                    animal={chosen}
-                    nameOf={nameOf}
-                    onName={(name) => void library.nameAnimal(chosen.id, name)}
-                    other={other}
-                    ending={ending}
-                    tracking={tracking}
-                    onTracking={(on) => {
-                      if (on) setBrush(null);
-                      stage?.setTracking(on);
+          {/* Hidden, not taken away: so everything is as it was afterwards. */}
+          <div className={cinema ? 'hidden' : 'contents'}>
+            <div className="pointer-events-none absolute inset-x-2 top-2 space-y-2">
+              <header className="flex items-start justify-between gap-2">
+                <div className={`pointer-events-auto px-2 py-1.5 sm:px-3 ${PANEL}`}>
+                  <div className="sm:flex sm:items-center sm:justify-between sm:gap-4">
+                    <h1 className="font-serif text-lg leading-tight font-semibold max-[400px]:text-base">
+                      {t('app.name')}
+                    </h1>
+                    <SkyPanel
+                      season={state.season}
+                      night={state.night}
+                      weather={weather}
+                      wind={state.wind}
+                    />
+                  </div>
+                </div>
+                <div className={`pointer-events-auto flex items-center p-1 ${PANEL}`}>
+                  <select
+                    aria-label={t('app.language')}
+                    value={language}
+                    onChange={(event) => {
+                      setLanguage(event.target.value as Language);
                     }}
-                    onClose={stopFollowing}
+                    className="min-h-11 rounded-lg bg-paper max-[350px]:w-16 sm:px-2"
+                  >
+                    {LANGUAGES.map((option) => (
+                      <option key={option} value={option}>
+                        {LANGUAGE_NAMES[option]}
+                      </option>
+                    ))}
+                  </select>
+                  <Button
+                    aria-label={t('sound.label')}
+                    title={t(sound.status === 'broken' ? 'sound.broken' : 'sound.label')}
+                    aria-pressed={sound.status === 'on'}
+                    aria-disabled={sound.status === 'broken'}
+                    onClick={sound.toggle}
+                    className="aria-disabled:opacity-60 max-[400px]:min-w-9"
+                  >
+                    <Icon shape={sound.status === 'on' ? 'sound' : 'muted'} />
+                  </Button>
+                  {/* On a phone there is no room for it here. It is always in the settings. */}
+                  {sound.status === 'on' && (
+                    <VolumeSlider
+                      volume={sound.volume}
+                      onVolume={sound.setVolume}
+                      className="mx-2 w-24 max-md:hidden"
+                    />
+                  )}
+                  <Button
+                    aria-label={t('worlds.open')}
+                    title={t('worlds.open')}
+                    onClick={() => {
+                      library.tell(null);
+                      void library.list();
+                      setWorldsSeen(true);
+                      worlds.current?.showModal();
+                    }}
+                    className="max-[400px]:min-w-9"
+                  >
+                    <Icon shape="world" />
+                  </Button>
+                  <Button
+                    aria-label={t('controls.help')}
+                    title={t('controls.help')}
+                    onClick={() => help.current?.showModal()}
+                    className="max-[400px]:min-w-9"
+                  >
+                    ?
+                  </Button>
+                </div>
+              </header>
+              <Population counts={counts} />
+              {disaster && (
+                <DisasterBar
+                  kind={disaster.kind}
+                  onVisit={
+                    disaster.kind === 'tornado' || disaster.kind === 'quake'
+                      ? () => stage?.visit(disaster.at)
+                      : null
+                  }
+                  onCalm={() => {
+                    stage?.calm();
+                    // The button that was used is about to go.
+                    map.current?.focus();
+                  }}
+                />
+              )}
+              {notice && <NoticeBar notice={notice} className="mx-auto" />}
+              <div className="flex items-start justify-between gap-2">
+                {/* On a phone there is only room for one of the card, the panels and the drawers. */}
+                <div
+                  className={`min-w-0 flex-1 ${side || drawer ? 'max-sm:hidden short:hidden' : ''}`}
+                >
+                  {chosen && (
+                    <AnimalCard
+                      key={chosen.id}
+                      animal={chosen}
+                      nameOf={nameOf}
+                      onName={(name) => void library.nameAnimal(chosen.id, name)}
+                      other={other}
+                      ending={ending}
+                      tracking={tracking}
+                      onTracking={(on) => {
+                        if (on) setBrush(null);
+                        stage?.setTracking(on);
+                      }}
+                      onClose={stopFollowing}
+                    />
+                  )}
+                </div>
+                {side === 'log' && (
+                  <LogPanel
+                    entries={state.entries}
+                    nameOf={nameOf}
+                    onVisit={(at) => stage?.visit(at)}
+                    onClose={closeSide}
                   />
                 )}
-              </div>
-              {side === 'log' && (
-                <LogPanel
-                  entries={state.entries}
-                  nameOf={nameOf}
-                  onVisit={(at) => stage?.visit(at)}
-                  onClose={closeSide}
-                />
-              )}
-              {side === 'settings' && (
-                <SettingsPanel
-                  settings={state.settings}
-                  onChange={(settings) => stage?.setSettings(settings)}
-                  onClose={closeSide}
-                />
-              )}
-              <div
-                className={`pointer-events-auto ml-auto flex shrink-0 flex-col p-1 short:flex-row ${PANEL}`}
-              >
-                {drawerButton('brushes', 'brush', t('tools.label'))}
-                {drawerButton('chart', 'chart', t('chart.title'))}
-                {sideButton('log', 'log', t('log.title'))}
-                {sideButton('settings', 'settings', t('settings.title'))}
+                {side === 'settings' && (
+                  <SettingsPanel
+                    settings={state.settings}
+                    onChange={(settings) => stage?.setSettings(settings)}
+                    sound={sound}
+                    alwaysDay={alwaysDay}
+                    onAlwaysDay={setAlwaysDay}
+                    simple={simple}
+                    capable={state.capable}
+                    onSimple={setSimple}
+                    onClose={closeSide}
+                  />
+                )}
+                <div
+                  className={`pointer-events-auto ml-auto flex shrink-0 flex-col p-1 short:flex-row ${PANEL}`}
+                >
+                  {drawerButton('brushes', 'brush', t('tools.label'))}
+                  {drawerButton('chart', 'chart', t('chart.title'))}
+                  <Button
+                    aria-label={t('minimap.label')}
+                    title={t('minimap.label')}
+                    aria-pressed={showsMinimap}
+                    onClick={() => {
+                      setMinimap(!showsMinimap);
+                    }}
+                  >
+                    <Icon shape="minimap" />
+                  </Button>
+                  {sideButton('log', 'log', t('log.title'))}
+                  {sideButton('settings', 'settings', t('settings.title'))}
+                  <Button
+                    aria-label={t('cinema.label')}
+                    title={`${t('cinema.label')} (H)`}
+                    onClick={() => {
+                      switchCinema(true);
+                    }}
+                    // On a phone, a drawer needs the room.
+                    className={drawer ? 'max-sm:hidden' : ''}
+                  >
+                    <Icon shape="cinema" />
+                  </Button>
+                </div>
               </div>
             </div>
+
+            {showsMinimap && !cinema && (
+              <Minimap
+                stage={stage}
+                // Drawers and panels need the room more.
+                className={`absolute bottom-17 left-2 w-40 lg:bottom-2 lg:w-60 short:bottom-2 short:w-32 ${drawer ? 'max-xl:hidden' : ''} ${side ? 'max-sm:hidden' : ''}`}
+              />
+            )}
+            <div className="pointer-events-none absolute inset-x-1 bottom-2 flex flex-col items-center gap-2">
+              {drawer === 'chart' && (
+                <ChartPanel history={state.history} counts={counts} onClose={closeDrawer} />
+              )}
+              {drawer === 'brushes' && (
+                <ToolTray
+                  brush={brush}
+                  size={size}
+                  weather={weather}
+                  disaster={disaster?.kind ?? null}
+                  canUndo={canUndo}
+                  onBrush={setBrush}
+                  onSize={setSize}
+                  onWeather={(next) => stage?.setWeather(next)}
+                  onDisaster={(kind) => stage?.startDisaster(kind)}
+                  onCalm={() => stage?.calm()}
+                  onUndo={() => stage?.undo()}
+                />
+              )}
+              <Toolbar
+                paused={paused}
+                speed={speed}
+                onPause={togglePause}
+                onSpeed={setSpeed}
+                onZoom={(direction) => stage?.zoom(direction)}
+                onNeighbor={(direction) => stage?.chooseNeighbor(direction)}
+              />
+            </div>
           </div>
+          {cinema && (
+            <>
+              {notice && <NoticeBar notice={notice} className="absolute top-2 left-2" />}
+              <CinemaBar
+                idle={idle}
+                onPhoto={takePhoto}
+                onClose={() => {
+                  switchCinema(false);
+                }}
+              />
+            </>
+          )}
 
           {status !== 'running' && (
             <p
@@ -328,50 +492,26 @@ export function App() {
             </p>
           )}
 
-          <div className="pointer-events-none absolute inset-x-1 bottom-2 flex flex-col items-center gap-2">
-            {drawer === 'chart' && (
-              <ChartPanel history={state.history} counts={counts} onClose={closeDrawer} />
-            )}
-            {drawer === 'brushes' && (
-              <ToolTray
-                brush={brush}
-                size={size}
-                weather={weather}
-                canUndo={canUndo}
-                onBrush={setBrush}
-                onSize={setSize}
-                onWeather={(next) => stage?.setWeather(next)}
-                onUndo={() => stage?.undo()}
-              />
-            )}
-            <Toolbar
-              paused={paused}
-              speed={speed}
-              onPause={togglePause}
-              onSpeed={setSpeed}
-              onZoom={(direction) => stage?.zoom(direction)}
-              onNeighbor={(direction) => stage?.chooseNeighbor(direction)}
-            />
-          </div>
-
           {/* Only whom you follow and how it ended: what it does changes too often to be read out. */}
           <p role="status" className="sr-only">
             {cursor
               ? cursorText(t, cursor)
-              : chosen &&
-                (ending
+              : chosen
+                ? ending
                   ? endingText(t, nameOf, chosen, ending, other)
                   : t('card.following', {
                       name: nameOf(chosen.id),
                       species: t(`species.${chosen.species}`),
-                    }))}
+                    })
+                : cinema && t('cinema.open')}
           </p>
         </main>
         <HelpDialog ref={help} />
         <WorldsDialog
           ref={worlds}
+          seen={worldsSeen}
           onSwitch={() => {
-            canvas.current?.focus();
+            map.current?.focus();
           }}
         />
       </div>

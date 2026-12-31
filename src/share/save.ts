@@ -5,13 +5,19 @@ import type { Progress } from '../live/progress.ts';
 import {
   ACTIVITIES,
   CAUSES,
+  DISASTERS,
   ENGINE_VERSION,
   FULL,
+  GENES,
   MAX_ANIMALS,
   MAX_TICK,
+  MOST,
+  SEASONS,
   SPECIES,
   TERRAIN_KINDS,
   WEATHERS,
+  WIND_DIRECTIONS,
+  WIND_STRENGTHS,
   cellCount,
   countAnimals,
   createWorld,
@@ -19,6 +25,7 @@ import {
   isSound,
   takeSnapshot,
   type Animal,
+  type Genes,
   type Snapshot,
   type Species,
   type WorldSetup,
@@ -35,6 +42,7 @@ import {
   type Reading,
 } from './schema.ts';
 import { MAX_ANIMAL_NAME, MAX_WORLD_NAME, cleanName } from './text.ts';
+import { V1, upgradeSave } from './v1.ts';
 
 /** A world as it is kept in the browser and in files. */
 export interface Save extends Progress {
@@ -46,11 +54,11 @@ export interface Save extends Progress {
 }
 
 const FORMAT = 'minik-dunya';
-const VERSION = 1;
+const VERSION = 2;
 /** The oldest names are forgotten when there are more. */
 export const MAX_NAMES = 500;
 /** Characters of a file. Real ones have less than half as many. */
-export const MAX_FILE = 2_000_000;
+export const MAX_FILE = 4_000_000;
 
 export function newSave(name: string, setup: WorldSetup): Save {
   const world = createWorld(setup);
@@ -65,7 +73,7 @@ export function newSave(name: string, setup: WorldSetup): Save {
   };
 }
 
-const bytes = z.string().max(20_000).transform(decodeBytes).pipe(z.instanceof(Uint8Array));
+const bytes = z.string().max(56_000).transform(decodeBytes).pipe(z.instanceof(Uint8Array));
 const name = (max: number) =>
   z
     .string()
@@ -73,15 +81,21 @@ const name = (max: number) =>
     .transform((text) => cleanName(text, max));
 
 const id = wholeNumber(0, MAX_TICK);
-const place = wholeNumber(0, cellCount('large') - 1);
+const place = wholeNumber(0, cellCount('giant') - 1);
 const time = wholeNumber(0, MAX_TICK * 2);
 const need = wholeNumber(0, FULL);
 const species = z.enum(SPECIES);
+const gene = (name: keyof Genes) => wholeNumber(0, GENES[name] - 1);
 
 const animalSchema = z.strictObject({
   id,
   species,
   mother: id,
+  generation: wholeNumber(1, MAX_TICK),
+  young: id,
+  shade: gene('shade'),
+  pattern: gene('pattern'),
+  build: gene('build'),
   age: time,
   from: place,
   at: place,
@@ -106,6 +120,8 @@ const worldSchema = z.strictObject({
   tick: time,
   terrain: bytes,
   plants: bytes,
+  dug: bytes,
+  ice: bytes,
   fire: bytes,
   embers: bytes,
   animals: z.array(animalSchema).max(MAX_ANIMALS),
@@ -113,7 +129,26 @@ const worldSchema = z.strictObject({
   missingSince: z.strictObject(forSpecies(() => wholeNumber(-1, MAX_TICK))),
   weather: z.enum(WEATHERS),
   weatherEnds: time,
+  windDirection: wholeNumber(0, WIND_DIRECTIONS - 1),
+  windStrength: wholeNumber(0, WIND_STRENGTHS - 1),
+  moisture: wholeNumber(0, MOST),
+  snow: wholeNumber(0, MOST),
   blaze: z.strictObject({ at: place, burnt: time }).nullable(),
+  disaster: z
+    .strictObject({
+      kind: z.enum(DISASTERS),
+      at: place,
+      since: time,
+      until: time,
+      mark: place,
+      marked: time,
+      passed: time,
+      count: time,
+    })
+    .nullable(),
+  quietUntil: time,
+  flood: bytes,
+  cracks: bytes,
 }) satisfies z.ZodType<Snapshot>;
 
 const count = wholeNumber(0, MAX_TICK);
@@ -123,11 +158,15 @@ const noteSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('firstborn'), species, mother: id }),
   z.strictObject({ kind: z.literal('many'), species, count }),
   z.strictObject({ kind: z.literal('young'), mother: id, count }),
+  z.strictObject({ kind: z.literal('split'), mother: id }),
   z.strictObject({ kind: z.literal('died'), id, cause: z.enum(CAUSES) }),
   z.strictObject({ kind: z.literal('caught'), id, hunter: species }),
   z.strictObject({ kind: z.literal('weather'), weather: z.enum(WEATHERS) }),
+  z.strictObject({ kind: z.literal('season'), season: z.enum(SEASONS) }),
   z.strictObject({ kind: z.literal('fire') }),
   z.strictObject({ kind: z.literal('fireEnded'), count }),
+  z.strictObject({ kind: z.literal('disaster'), disaster: z.enum(DISASTERS) }),
+  z.strictObject({ kind: z.literal('disasterEnded'), disaster: z.enum(DISASTERS), count }),
 ]);
 
 const headerSchema = z.looseObject({
@@ -139,7 +178,8 @@ const headerSchema = z.looseObject({
 const saveSchema = z.strictObject({
   format: z.literal(FORMAT),
   version: z.literal(VERSION),
-  engine: versionSchema,
+  // Older worlds have been upgraded by now.
+  engine: z.literal(ENGINE_VERSION),
   name: name(MAX_WORLD_NAME),
   start: z.strictObject({ terrain: bytes, animals: countsSchema }),
   names: z.array(z.tuple([id, name(MAX_ANIMAL_NAME)])).max(MAX_NAMES),
@@ -163,7 +203,7 @@ const saveSchema = z.strictObject({
 export type SaveData = z.input<typeof saveSchema>;
 
 export function toSaveData({ name: worldName, start, names, world, ...rest }: Save): SaveData {
-  const { terrain, plants, fire, embers, animals, ...values } = world;
+  const { terrain, plants, dug, ice, fire, embers, flood, cracks, animals, ...values } = world;
   return {
     format: FORMAT,
     version: VERSION,
@@ -175,8 +215,12 @@ export function toSaveData({ name: worldName, start, names, world, ...rest }: Sa
       ...values,
       terrain: encodeBytes(terrain),
       plants: encodeBytes(plants),
+      dug: encodeBytes(dug),
+      ice: encodeBytes(ice),
       fire: encodeBytes(fire),
       embers: encodeBytes(embers),
+      flood: encodeBytes(flood),
+      cracks: encodeBytes(cracks),
       animals: [...animals],
     },
     chronicle: {
@@ -197,7 +241,7 @@ export function readSave(data: unknown): Reading<Save> {
   if (!header.success) return failed('broken');
   const { version, engine } = header.data;
   if (version > VERSION || engine > ENGINE_VERSION) return failed('newer');
-  const result = saveSchema.safeParse(data);
+  const result = saveSchema.safeParse(version === V1.version ? upgradeSave(data) : data);
   if (!result.success) return failed('broken');
   const { start, names, world, chronicle, history, name: worldName } = result.data;
   const cells = cellCount(world.size);

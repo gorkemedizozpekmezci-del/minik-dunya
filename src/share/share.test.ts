@@ -16,7 +16,7 @@ import {
   type WorldSetup,
   type WorldSize,
 } from '../sim/index.ts';
-import { anyActions, anySetup, makeSetup } from '../sim/testing.ts';
+import { animals, anyActions, anySetup, makeSetup } from '../sim/testing.ts';
 import { WORLD_IDS, readyWorld } from '../worlds/index.ts';
 import { decodeBytes, encodeBytes, pack, unpack } from './bytes.ts';
 import { readLink, writeLink } from './link.ts';
@@ -102,7 +102,7 @@ describe('a link', () => {
       fc.property(anySetup, async (setup) => {
         const link = await writeLink(setup);
         expect(link).toMatch(/^#world=[\w.-]+\d$/);
-        expect(await readLink(link)).toEqual({ ok: true, value: setup });
+        expect(await readLink(link)).toEqual({ ok: true, value: { setup, old: false } });
       }),
       { numRuns: 50 },
     );
@@ -110,14 +110,22 @@ describe('a link', () => {
 
   it('is short enough for every map', async () => {
     for (const id of WORLD_IDS) {
-      expect((await writeLink(readyWorld(id, 2 ** 32 - 1))).length).toBeLessThan(2000);
+      const setup = readyWorld(id, 2 ** 32 - 1);
+      const link = await writeLink(setup);
+      expect(link.length).toBeLessThan(120);
+      expect(await readLink(link)).toEqual({ ok: true, value: { setup, old: false } });
+      // No other map can have a code that is as short as a name.
+      expect((await writeLink(makeSetup())).split('.')[1]?.length).toBeGreaterThan(id.length);
+      setup.terrain[0] = setup.terrain[0] === 0 ? 1 : 0;
+      const changed = await readLink(await writeLink(setup));
+      expect(changed).toEqual({ ok: true, value: { setup, old: false } });
     }
     let random = 1;
-    const terrain = createTerrain('large', () => {
+    const terrain = createTerrain('giant', () => {
       random = (random * 48_271) % 2_147_483_647;
       return random % 7;
     });
-    const link = await writeLink(makeSetup({ size: 'large', terrain }));
+    const link = await writeLink(makeSetup({ size: 'giant', terrain }));
     expect(await readLink(link)).toMatchObject({ ok: true });
   });
 
@@ -138,11 +146,14 @@ describe('a link', () => {
       change(1, '!'),
       change(1, 'AAAA'),
       change(1, await map(new Uint8Array(10))),
-      change(1, await map(new Uint8Array(2560).fill(7))),
+      change(1, await map(new Uint8Array(2560).fill(8))),
       // A bomb: little that becomes a lot.
       change(1, await map(new Uint8Array(5_000_000))),
       change(2, '0'),
       change(3, 'huge'),
+      // A name of a map that has another size, and a name in a link of version 1.
+      change(1, 'forest'),
+      '#world=1.forest.1.medium.1.100-100-100-100-100-1.1-1-1-1',
       change(3, 'medium'),
       change(3, 'constructor'),
       change(4, '4294967296'),
@@ -150,16 +161,19 @@ describe('a link', () => {
       change(4, '-1'),
       change(4, ''),
       change(5, '100-100-100-100-100'),
-      change(5, '100-100-100-100-100-1-1'),
-      change(5, '100-100-100-100-201-1'),
-      change(6, '601-0-0-0'),
+      // Without disasters, as it was once.
+      change(5, '100-100-100-100-100-1'),
+      change(5, '100-100-100-100-100-1-1-1'),
+      change(5, '100-100-100-100-100-1-2'),
+      change(5, '100-100-100-100-201-1-1'),
+      change(6, '1201-0-0-0'),
       change(6, '1-1-1'),
     ]) {
       expect(await readLink(wrong), wrong.slice(0, 60)).toEqual(broken);
     }
-    expect(await readLink(change(0, '2'))).toEqual(newer);
+    expect(await readLink(change(0, '3'))).toEqual(newer);
     expect(await readLink(change(2, String(ENGINE_VERSION + 1)))).toEqual(newer);
-    expect(await readLink(change(1, 'A'.repeat(20_000)))).toEqual({ ok: false, problem: 'large' });
+    expect(await readLink(change(1, 'A'.repeat(25_000)))).toEqual({ ok: false, problem: 'large' });
     expect(await readLink('')).toBeNull();
     expect(await readLink('#main')).toBeNull();
   });
@@ -186,11 +200,11 @@ describe('a saved world', () => {
   });
 
   it('is far smaller than the limit, even when it is full', () => {
-    const size: WorldSize = 'large';
+    const size: WorldSize = 'giant';
     const setup = makeSetup({
       size,
       terrain: createTerrain(size),
-      animals: { rabbit: 600, deer: 0, fox: 0, wolf: 0 },
+      animals: animals({ rabbit: 1200 }),
     });
     const save = play(setup, [], 1);
     const names = new Map(Array.from({ length: MAX_NAMES }, (_, i) => [i + 1, '😀'.repeat(20)]));
@@ -209,25 +223,50 @@ describe('a saved world', () => {
     const data = toSaveData(play(makeSetup(), [], 120));
     expect(readSave(data).ok).toBe(true);
     const [animal] = data.world.animals;
-    if (!animal) throw new Error('Nobody is there');
+    const newest = data.world.animals.at(-1);
+    if (!animal || !newest) throw new Error('Nobody is there');
     const world = (changes: object): Partial<SaveData> => ({
       world: { ...data.world, ...changes },
     });
     const first = (changes: object) =>
       world({ animals: [{ ...animal, ...changes }, ...data.world.animals.slice(1)] });
+    const last = (changes: object) =>
+      world({ animals: [...data.world.animals.slice(0, -1), { ...newest, ...changes }] });
+    // Families that can be.
+    for (const change of [
+      first({ young: 3, shade: 4, pattern: 2, build: 0 }),
+      last({ mother: 1, generation: 2 }),
+    ]) {
+      expect(readSave({ ...data, ...change }).ok).toBe(true);
+    }
     const entry = { tick: 5, at: 5, note: { kind: 'fire' } };
     const chronicle = (changes: object) => ({ chronicle: { ...data.chronicle, ...changes } });
+    const storm = {
+      kind: 'storm',
+      at: 5,
+      since: 100,
+      until: 700,
+      mark: 5,
+      marked: 100,
+      passed: 0,
+      count: 0,
+    };
+    expect(readSave({ ...data, ...world({ disaster: storm }) }).ok).toBe(true);
     const wrong: object[] = [
       { format: 'kalem' },
       { version: 0 },
+      // Version 1 had no engine of version 2.
+      { version: 1 },
       { version: '1' },
+      // And version 2 has none of version 1.
+      { engine: 1 },
       { engine: 1.5 },
       { extra: 1 },
       { name: 5 },
       { name: 'x'.repeat(1001) },
       { name: undefined },
       { start: { ...data.start, terrain: 'AAAA' } },
-      { start: { ...data.start, terrain: encodeBytes(new Uint8Array(2560).fill(7)) } },
+      { start: { ...data.start, terrain: encodeBytes(new Uint8Array(2560).fill(8)) } },
       { start: { ...data.start, animals: { rabbit: 1 } } },
       { names: [[1]] },
       { names: [[-1, 'x']] },
@@ -239,9 +278,23 @@ describe('a saved world', () => {
       world({ settings: { growth: 100 } }),
       world({ tick: 1 }),
       world({ terrain: '?' }),
-      world({ terrain: 'A'.repeat(30_000) }),
-      world({ weather: 'snow' }),
+      world({ terrain: 'A'.repeat(60_000) }),
+      world({ weather: 'hail' }),
+      world({ windDirection: 8 }),
+      world({ windStrength: -1 }),
+      world({ moisture: 1001 }),
+      world({ snow: 0.5 }),
+      world({ ice: encodeBytes(new Uint8Array(2560).fill(1)) }),
+      world({ ice: undefined }),
       world({ blaze: { at: 1, burnt: 1 } }),
+      world({ disaster: undefined }),
+      world({ disaster: { ...storm, kind: 'comet' } }),
+      world({ disaster: { ...storm, at: 2560 } }),
+      world({ disaster: { ...storm, count: undefined } }),
+      world({ disaster: { ...storm, until: 5_000_000 } }),
+      world({ quietUntil: -1 }),
+      world({ flood: encodeBytes(new Uint8Array(2560).fill(1)) }),
+      world({ cracks: encodeBytes(new Uint8Array(2560).fill(101)) }),
       first({ species: 'dragon' }),
       first({ activity: 'fly' }),
       first({ facing: 0 }),
@@ -249,9 +302,26 @@ describe('a saved world', () => {
       first({ at: 99_999 }),
       first({ id: 5000 }),
       first({ wings: 2 }),
+      first({ shade: 5 }),
+      first({ pattern: -1 }),
+      first({ build: 0.5 }),
+      first({ build: undefined }),
+      // A family that cannot be: too old for this world, or without a beginning.
+      first({ mother: 0, generation: 2 }),
+      first({ mother: 0, generation: 0 }),
+      first({ mother: animal.id }),
+      first({ young: 5000 }),
+      last({ mother: 1, generation: 1 }),
+      last({ mother: 1, generation: 3 }),
+      last({ young: 1 }),
+      world({ dug: undefined }),
+      world({ dug: encodeBytes(new Uint8Array(2560).fill(101)) }),
+      world({ dug: encodeBytes(new Uint8Array(100)) }),
       chronicle({ entries: [{ ...entry, tick: 121 }] }),
       chronicle({ entries: [{ ...entry, at: 2560 }] }),
       chronicle({ entries: [{ ...entry, note: { kind: 'party' } }] }),
+      chronicle({ entries: [{ ...entry, note: { kind: 'disaster', disaster: 'comet' } }] }),
+      chronicle({ entries: [{ ...entry, note: { kind: 'season', season: 'monsoon' } }] }),
       chronicle({ entries: [{ ...entry, note: { kind: 'fire', html: '<b>' } }] }),
       chronicle({ entries: new Array(101).fill(entry) }),
       { history: { ...data.history, interval: 0 } },
@@ -262,7 +332,7 @@ describe('a saved world', () => {
       expect(readSave({ ...data, ...change }), JSON.stringify(change).slice(0, 80)).toEqual(broken);
     }
     // Something from later is not broken, even if it looks different.
-    expect(readSave({ ...data, version: 2, extra: 1 })).toEqual(newer);
+    expect(readSave({ ...data, version: 3, extra: 1 })).toEqual(newer);
     expect(readSave({ ...data, engine: ENGINE_VERSION + 1 })).toEqual(newer);
   });
 

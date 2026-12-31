@@ -3,7 +3,7 @@ import { lookAround } from './paths.ts';
 import {
   DEFAULT_SETTINGS,
   FULL,
-  MAX_ANIMALS,
+  SPECIES,
   Terrain,
   countAnimals,
   createTerrain,
@@ -14,9 +14,9 @@ import {
   type World,
 } from './index.ts';
 import { Draw, draw, tickKey } from './random.ts';
-import { TRAITS } from './species.ts';
+import { TRAITS, type Species } from './species.ts';
 import { NO_WATER } from './terrain.ts';
-import { animals, at, findFaults, makeEmpty, makeSetup } from './testing.ts';
+import { addPlenty, animals, at, findFaults, makeEmpty, makeSetup } from './testing.ts';
 import { addAnimal, removeAnimal, type Animal } from './world.ts';
 
 /** Runs until something is true, and says how many ticks it took. */
@@ -67,10 +67,17 @@ describe('the start of a world', () => {
 
   it('is never too full, and can be without any ground', () => {
     const crowded = createWorld(makeSetup({ animals: animals({ rabbit: 600, fox: 600 }) }));
-    expect(crowded.animals).toHaveLength(MAX_ANIMALS);
+    expect(crowded.animals).toHaveLength(600);
+    const size = 'giant';
+    const terrain = createTerrain(size);
+    const giant = createWorld(makeSetup({ size, terrain, animals: animals({ rabbit: 1300 }) }));
+    expect(giant.animals).toHaveLength(1200);
+    run(giant, 30);
+    expect(findFaults(giant)).toEqual([]);
     const sea = createWorld(makeSetup({ terrain: createTerrain('small', () => Terrain.water) }));
     run(sea, 700);
-    expect(sea.animals).toEqual([]);
+    // Only fish find a way there.
+    expect(sea.animals.every(({ species }) => species === 'fish')).toBe(true);
   });
 });
 
@@ -216,7 +223,7 @@ describe('a fox', () => {
       x >= 9 && x < 15 && y >= 9 && y < 13 ? Terrain.meadow : Terrain.tree,
     );
     const world = makeEmpty({ terrain });
-    const mother = addAnimal(world, 'fox', at(10, 10), { ...calm, food: 5000 });
+    const mother = addAnimal(world, 'fox', at(10, 10), { ...calm, food: 2000 });
     const cub = addAnimal(world, 'fox', at(10, 11), { age: 0, mother: mother.id, food: 2000 });
     addAnimal(world, 'rabbit', at(13, 10), calm);
     const events: string[] = [];
@@ -230,11 +237,26 @@ describe('a fox', () => {
     expect(cub.food).toBeGreaterThan(5500);
   });
 
+  it('leaves the last rabbits alone, unless it starves', () => {
+    const hunts = (rabbits: number, food: number, plenty = true) => {
+      const world = makeEmpty();
+      if (plenty) addPlenty(world, 'rabbit');
+      const fox = addAnimal(world, 'fox', at(10, 10), { ...calm, food });
+      for (let i = 0; i < rabbits; i++) addAnimal(world, 'rabbit', at(14, 9 + i), calm);
+      run(world, 1);
+      return fox.activity === 'hunt';
+    };
+    expect([hunts(1, 5000), hunts(2, 5000)]).toEqual([false, false]);
+    expect([hunts(3, 5000), hunts(1, 2000)]).toEqual([true, true]);
+    // Three of them are not many if there are no others in the whole world.
+    expect([hunts(3, 5000, false), hunts(3, 2000, false)]).toEqual([false, true]);
+  });
+
   it('gives up after a while if it cannot get there', () => {
     // The rabbit sits still behind the ends of a very long wall.
     const terrain = createTerrain('small', (x) => (x === 12 ? Terrain.rock : Terrain.meadow));
     const world = makeEmpty({ terrain });
-    const fox = addAnimal(world, 'fox', at(10, 10), { ...calm, food: 5000 });
+    const fox = addAnimal(world, 'fox', at(10, 10), { ...calm, food: 2000 });
     addAnimal(world, 'rabbit', at(14, 10), calm);
     run(world, 100);
     expect(fox.activity).not.toBe('hunt');
@@ -243,7 +265,7 @@ describe('a fox', () => {
 
   it('catches its breath after a hunt without success', () => {
     const world = makeEmpty();
-    const fox = addAnimal(world, 'fox', at(10, 10), { ...calm, food: 5000 });
+    const fox = addAnimal(world, 'fox', at(10, 10), { ...calm, food: 2000 });
     addAnimal(world, 'rabbit', at(18, 10), calm);
     fox.activity = 'hunt';
     fox.huntEnds = 1;
@@ -323,12 +345,29 @@ describe('a family', () => {
     expect(countAnimals(world).rabbit).toBe(12);
   });
 
+  it('ends when a species has its share of the world, which leaves room for the others', () => {
+    const world = makeEmpty({ terrain: createTerrain('small') });
+    // They are at the other end of the map, and too crowded to have young.
+    while (world.animals.length < 120) addAnimal(world, 'deer', at(60, 35), calm);
+    const pair = (species: Species, x: number) => {
+      for (const y of [5, 6]) addAnimal(world, species, at(x, y));
+    };
+    pair('deer', 5);
+    pair('rabbit', 20);
+    pair('fox', 45);
+    run(world, 40);
+    const { deer, rabbit, fox } = countAnimals(world);
+    expect(deer).toBe(122);
+    expect(rabbit).toBeGreaterThan(2);
+    expect(fox).toBeGreaterThan(2);
+  });
+
   it('has young sooner with the setting for it', () => {
     const world = makeEmpty(settings({ breeding: 200 }));
     addAnimal(world, 'rabbit', at(10, 10));
     addAnimal(world, 'rabbit', at(10, 11));
     until(world, () => world.events.some((event) => event.kind === 'born'));
-    expect(Math.max(...world.animals.map((animal) => animal.breedsAt))).toBe(world.tick + 250);
+    expect(Math.max(...world.animals.map((animal) => animal.breedsAt))).toBe(world.tick + 215);
   });
 });
 
@@ -487,8 +526,9 @@ describe('arrivals', () => {
       stepWorld(world);
       for (const event of world.events) if (event.kind === 'arrived') order.push(event.species);
     }
-    expect(order.slice(0, 2)).toEqual(['rabbit', 'deer']);
-    expect(new Set(order).size).toBe(4);
+    expect(order.slice(0, 4)).toEqual(['rabbit', 'fish', 'songbird', 'frog']);
+    // There are no trees for squirrels.
+    expect(new Set(order)).toEqual(new Set(SPECIES.filter((species) => species !== 'squirrel')));
   });
 
   it('come to the edge of the map', () => {

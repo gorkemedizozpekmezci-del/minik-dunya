@@ -2,22 +2,51 @@
 
 Tarayıcında yaşayan küçük bir doğa. **[Dünyayı aç](https://gorkemedizozpekmezci-del.github.io/minik-dunya/)** · [English](README.md) | Türkçe
 
-Tavşanlar ve geyikler ot arar, tilkiler ve kurtlar avlanır, aileler büyür, sürüler bir arada kalır. Sen
-izlersin, tek bir hayvanın bütün hayatını takip edersin ya da haritayı değiştirip ne olacağına bakarsın.
+Tavşanlar ve geyikler otlar, sincaplar palamut saklar, tilkiler ve kurtlar avlanır, şahinler çayırların
+üstünde süzülür, ördekler gölde yüzer, ayılar kışı uyuyarak geçirir. Sen izlersin, tek bir hayvanın bütün hayatını takip edersin ya da
+haritayı değiştirip ne olacağına bakarsın.
 
-![Göl kıyısında tavşanlar ve geyikler, izlenen tavşanın kartı](docs/world-tr.png)
+![Çayırda tavşanlar, geyikler ve domuzlar, izlenen tavşanın kartı](docs/world-tr.png)
 
 - **Kendi kararını veren hayvanlar.** Yerler, içerler, uyurlar, avlanırlar, kaçarlar, eş bulup yavru
   büyütürler.
-- **Dört hazır dünya:** göl kıyısı, orman, adalar ve hayvanların zamanla geldiği boş bir arazi.
+- **Karada, havada ve suda birbirine bağlı on üç tür.** Sincapların unuttuğu palamutlar ağaç olur, yanmış ormanda bile. Domuzların
+  eşelediği yerde çiçek açar. Sincap ağaçta güvendedir; domuzların yalnızca yavruları av olur.
+- **Kuşlar ve su canlıları.** Ötücü kuşlar çiçek ve çalı yayar. Şahin gündüz, baykuş gece avlanır. Ayılar
+  balık tutar, kurbağalar sazlıklarda yaşar. Bir kuş veya balık sürüsü tek canlı sayılır.
+- **Aileler.** Yavrular kürk rengini, desenini ve boyunu anne babasından alır. Bu yalnızca görünüştür. Kartta
+  hayvanın kaçıncı kuşak olduğu ve kaç yavrusu olduğu yazar.
+- **Altı hazır dünya:** göl kıyısı, orman, adalar, geniş bir vadi, büyük bir yaban ve hayvanların zamanla
+  geldiği boş bir arazi.
 - **Fırçalar:** göl, orman, çalı, kumsal ve kaya çizer, hayvan bırakır veya kaldırırsın. Geri alabilirsin.
-- **Yağmur, kuraklık ve yangın.** Yangın suda, kumda ve kayada durur, hayvanlar ondan kaçar, yağmur söndürür.
-- **Dünya günlüğü:** doğumlar, kayıplar, yangınlar ve gelenler. Bir kayda tıklarsan harita oraya gider.
-- **Nüfus grafiği:** ilk günden bugüne. Yanında altı doğa ayarı.
+- **Mevsimler, gece ve gündüz.** İlkbaharda ot gürleşir, sonbaharda yapraklar dökülür, kışın kar yağar ve
+  sığ su donar. Donan suda yürünür; buz erirken hayvanlar kıyıya çıkar.
+- **Yağmur, kar, kuraklık, rüzgâr ve yangın.** Yangını rüzgâr sürükler; su, kum ve kaya durdurur, yağmur ve kar
+  söndürür. Hayvanlar ondan kaçar.
+- **Fırtına ve yıldırım, tipi, sel, hortum ve deprem.** Ara sıra kendiliğinden çıkar, istersen sen başlatırsın.
+  Dindirebilir, geri alabilir veya kapatabilirsin. Hayvanları ürkütür ve acıktırır; doğrudan öldüren yalnızca
+  yangındır. Yıldırım yumuşak bir ışıktır, çakıp göz almaz.
+- **Doğa sesleri:** rüzgâr, su, yağmur, ateş, cırcır böcekleri, gök gürültüsü ve on üç türün kendi sesi. Ses
+  dosyası yok, hepsini kod üretir. Sen açana kadar sessizdir; yaklaştıkça sesler belirginleşir.
+- **Sinema modu ve fotoğraf:** `H` bütün düğmeleri gizler, geriye yalnızca dünya kalır. Gördüğünü PNG olarak
+  indirebilirsin.
+- **Dünya günlüğü:** doğumlar, kayıplar, yangınlar, afetler ve gelenler. Bir kayda tıklarsan harita oraya gider.
+- **Nüfus grafiği:** kara, hava ve su için, ilk günden bugüne. Yanında yedi doğa ayarı.
+- **Mini harita:** bütün hayvanlar, yangınlar ve afetler bir arada. Tıkladığın yere gidersin.
+- **Ayrıntılı bir doğa:** altı ağaç türü, güneşle dönen gölgeler, kıyı köpüğü, karda ve kumda ayak izleri,
+  kelebekler, düşen yapraklar ve ateş böcekleri. Az hareket istersen bunlar durur.
+- **WebGL2 ile hızlı çizim.** Çalışmadığı cihazlar için Sade görünüm var; orada gölgeler dönmez, ağaçlar
+  sallanmaz. Ekran kartı devre dışı kalırsa harita kendiliğinden ona geçer.
 - **Dünyaların kaydedilir:** sen oynarken kendiliğinden. Dosyaya indirebilir, bağlantıyla paylaşabilirsin.
 - **Türkçe ve İngilizce;** bilgisayarda ve telefonda, fareyle, dokunarak veya klavyeyle.
 
-![Kuraklıkta orman yangını, çizilen gölde duruyor; yanda dünya günlüğü](docs/fire-tr.png)
+| Kış                                                           | Sonbahar                                                                                  |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| ![Çayırda kar, gölde buz, yapraksız ağaçlar](docs/winter.png) | ![Göl kıyısında sarı ve kızıl ağaçlar, geyikler, domuzlar ve bir baykuş](docs/autumn.png) |
+
+Bu ikisi sinema modunda çekilmiş fotoğraf.
+
+![Kuraklıkta göle doğru ilerleyen orman yangını; yanda dünya günlüğü](docs/fire-tr.png)
 
 | Türler nasıl değişti, doğa ayarları                                     | Telefonda                                                                                |
 | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
@@ -25,15 +54,16 @@ izlersin, tek bir hayvanın bütün hayatını takip edersin ya da haritayı de�
 
 ## Kontroller
 
-| Ne yapmak istiyorsun?            | Fare                               | Dokunmatik                        | Klavye, harita seçiliyken       |
-| -------------------------------- | ---------------------------------- | --------------------------------- | ------------------------------- |
-| Haritayı gezdirmek               | Sürükle                            | Sürükle                           | Ok tuşları                      |
-| Yakınlaştırmak                   | Tekerlek                           | İki parmak                        | `+` ve `-`                      |
-| Bir hayvanı izlemek              | Tıkla                              | Dokun                             | `N`, önceki için `Shift+N`      |
-| Durdurmak                        | Düğme                              | Düğme                             | Boşluk                          |
-| Fırçayla boyamak                 | Sürükle; sağ tuş haritayı kaydırır | Sürükle; iki parmak yakınlaştırır | Ok tuşları, `Enter`, `Shift`+ok |
-| Fırça darbesini geri almak       | Düğme                              | Düğme                             | `Ctrl+Z`                        |
-| Fırçayı bırakmak, panel kapatmak | Düğme                              | Düğme                             | `Escape`                        |
+| Ne yapmak istiyorsun?            | Fare                               | Dokunmatik                        | Klavye, harita seçiliyken               |
+| -------------------------------- | ---------------------------------- | --------------------------------- | --------------------------------------- |
+| Haritayı gezdirmek               | Sürükle                            | Sürükle                           | Ok tuşları                              |
+| Yakınlaştırmak                   | Tekerlek                           | İki parmak                        | `+` ve `-`                              |
+| Bir hayvanı izlemek              | Tıkla                              | Dokun                             | `N`, önceki için `Shift+N`              |
+| Durdurmak                        | Düğme                              | Düğme                             | Boşluk                                  |
+| Fırçayla boyamak                 | Sürükle; sağ tuş haritayı kaydırır | Sürükle; iki parmak yakınlaştırır | Ok tuşları, `Enter`, `Shift`+ok         |
+| Fırça darbesini geri almak       | Düğme                              | Düğme                             | `Ctrl+Z`                                |
+| Yalnızca dünyayı görmek          | Düğme                              | Düğme                             | `H`; geri dönmek için `H` veya `Escape` |
+| Fırçayı bırakmak, panel kapatmak | Düğme                              | Düğme                             | `Escape`                                |
 
 ## Kayıt ve paylaşım
 
@@ -52,14 +82,17 @@ Bağlantıdaki dünya, adresin `#` işaretinden sonraki bölümündedir; tarayı
 
 ## Sınırlar
 
-- Bu, basitleştirilmiş bir modeldir. Gerçek doğayı tahmin etmez. Oyundaki bir yıl bir dakika sürer.
-- Bir tür yok olabilir. Birer saatlik 80 dünyanın otomatik denetiminde bütün türler 77 dünyada yaşamayı
-  sürdürdü.
-- Bir dünyada en fazla 600 hayvan yaşar.
+- Hayvan sesleri kayıt değil, benzetmedir. iPhone ve iPad'de sessiz mod açıksa ses duyulmayabilir.
+- Bir afeti geri almak araziyi düzeltir, o arada ölen hayvanları geri getirmez.
+- Bu, basitleştirilmiş bir modeldir. Gerçek doğayı tahmin etmez. Oyunda bir gün iki dakika, bir yıl 16
+  dakika sürer.
+- Bir tür yok olabilir. Bol afetli, birer saatlik 84 dünyanın otomatik denetiminde sonunda bütün türler
+  vardı, çünkü tükenen tür yeniden gelebilir. Gelişler kapalıyken 84 dünyanın 3'ünde bir tür yok oldu. Sincap ağaç ister, bu yüzden boş araziye kendiliğinden gelmez.
+- Bir dünyada en fazla 600 hayvan yaşar; geniş haritada 800, dev haritada 1.200.
 - Tarayıcının verilerini silersen dünyaların da gider. Safari gibi bazı tarayıcılar, bir sayfaya uzun süre
   girmediğinde verilerini kendisi silebilir. Sevdiğin dünyaları dosyaya indir.
 - Testler Chrome, Edge, Firefox ve Safari'nin motoru olan WebKit'te çalışır. Uygulama gerçek telefonlarda,
-  Safari'nin kendisinde ve gerçek ekran okuyucularla denenmedi.
+  Safari'nin kendisinde ve gerçek ekran okuyucularla denenmedi. Ses yalnızca ilk üçünde denenebildi.
 
 ## Geliştirme
 
