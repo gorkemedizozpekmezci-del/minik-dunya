@@ -1,6 +1,13 @@
 import { defineConfig } from '@playwright/test';
 
 const PORT = 4174;
+const onGitHub = Boolean(process.env['CI']);
+
+/**
+ * There is no graphics card on GitHub. Without this, Chrome and Edge would have the processor pretend
+ * to be one, which takes far too long. Now they do what they do on any computer without a card.
+ */
+const launchOptions = { args: onGitHub ? ['--disable-gpu'] : [] };
 
 /**
  * Runs against the production build: in the installed Chrome and Edge, and in the Firefox and WebKit
@@ -9,14 +16,15 @@ const PORT = 4174;
 export default defineConfig({
   testDir: 'e2e',
   fullyParallel: true,
-  workers: 4,
+  // The computers of GitHub are small.
+  workers: onGitHub ? 2 : 4,
   timeout: 60_000,
-  forbidOnly: Boolean(process.env['CI']),
+  forbidOnly: onGitHub,
   reporter: 'list',
   use: { baseURL: `http://localhost:${PORT}`, locale: 'en-GB' },
   projects: [
-    { name: 'chrome', use: { channel: 'chrome' } },
-    { name: 'edge', use: { channel: 'msedge' } },
+    { name: 'chrome', use: { channel: 'chrome', launchOptions } },
+    { name: 'edge', use: { channel: 'msedge', launchOptions } },
     { name: 'firefox', use: { browserName: 'firefox' } },
     // The engine of Safari, which itself only runs on Apple devices.
     { name: 'webkit', use: { browserName: 'webkit' } },

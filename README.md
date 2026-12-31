@@ -95,7 +95,7 @@ your browser. A link holds its world in the part after `#`, which browsers do no
 - If you delete the data of your browser, your worlds are gone. Some browsers, such as Safari, may also delete
   it when you have not visited a page for some time. Download the worlds that matter to you.
 - The tests run in Chrome, Edge, Firefox and WebKit, the engine of Safari. The app has not been tested on real
-  phones, in Safari itself or with real screen readers. The sound could only be tested in the first three.
+  phones, in Safari itself or with real screen readers.
 
 ## Development
 

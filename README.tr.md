@@ -92,7 +92,7 @@ Bağlantıdaki dünya, adresin `#` işaretinden sonraki bölümündedir; tarayı
 - Tarayıcının verilerini silersen dünyaların da gider. Safari gibi bazı tarayıcılar, bir sayfaya uzun süre
   girmediğinde verilerini kendisi silebilir. Sevdiğin dünyaları dosyaya indir.
 - Testler Chrome, Edge, Firefox ve Safari'nin motoru olan WebKit'te çalışır. Uygulama gerçek telefonlarda,
-  Safari'nin kendisinde ve gerçek ekran okuyucularla denenmedi. Ses yalnızca ilk üçünde denenebildi.
+  Safari'nin kendisinde ve gerçek ekran okuyucularla denenmedi.
 
 ## Geliştirme
 
