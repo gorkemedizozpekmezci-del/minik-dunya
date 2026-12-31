@@ -9,9 +9,13 @@ import { anySetup, findFaults } from './testing.ts';
 import { findRegions } from './ways.ts';
 import { DISASTERS, createWorld, takeSnapshot, type World } from './world.ts';
 
-/** Whether all dry land that belonged together still does, and some of each part is left. */
-function waysAreOpen(world: World, before: World): boolean {
-  const { regions, sizes } = findRegions(before);
+/**
+ * Whether all dry land that belonged together before the last change still does, and some of each
+ * part is left. Not since the beginning: a rock may move into a dead end and further on. What it
+ * leaves behind is then on the other side of it, but nobody can have been there.
+ */
+function waysAreOpen(world: World, terrain: World['terrain']): boolean {
+  const { regions, sizes } = findRegions({ ...world, terrain });
   const parts = new Map<number, Set<number>>();
   const seen = new Set<number>();
   for (let first = 0; first < regions.length; first++) {
@@ -44,14 +48,16 @@ describe('anything that a disaster does', () => {
         (setup, kind, i) => {
           const settings = { ...setup.settings, disasters: 0 };
           const world = createWorld({ ...setup, settings });
-          const before = createWorld({ ...setup, settings });
           applyAction(world, { kind: 'disaster', disaster: kind, at: i });
+          let terrain = world.terrain.slice();
           while (world.disaster) {
             stepWorld(world);
-            if (world.tick % 40 !== 0) continue;
+            const hasChanged = world.terrain.some((kind, at) => kind !== terrain[at]);
+            if (!hasChanged && world.tick % 40 !== 0) continue;
             expect(findFaults(world)).toEqual([]);
             expect(isSound(takeSnapshot(world))).toBe(true);
-            expect(waysAreOpen(world, before)).toBe(true);
+            expect(waysAreOpen(world, terrain)).toBe(true);
+            terrain = world.terrain.slice();
           }
           applyAction(world, { kind: 'undo' });
           expect(findFaults(world)).toEqual([]);
