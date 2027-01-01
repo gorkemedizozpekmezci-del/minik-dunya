@@ -2,11 +2,11 @@ import type { AnimalView } from '../live/frame.ts';
 import { TRAITS, type Species } from '../sim/index.ts';
 
 /** How high above the ground birds fly, in pixels of the art. */
-const HEIGHTS: Partial<Record<Species, number>> = { songbird: 15, hawk: 30, owl: 19 };
+const HEIGHTS: Partial<Record<Species, number>> = { songbird: 22, hawk: 34, owl: 26 };
 /** Where they dive to while they hunt. */
 const DIVE = 9;
 /** How high they sit on a tree, from the lower edge of its cell. */
-export const CROWN = 17;
+export const CROWN = 23;
 /** Ticks until most of the way up or down is done. */
 const CLIMB = 3;
 /** After a longer break, or a way back in time, everyone is at once where it belongs. */
@@ -77,15 +77,18 @@ export interface Member {
 
 /**
  * The members of a flock or shoal, which the world counts as one. For all others, there is only the
- * animal itself. If it is `lively`, they change places all the time, but only a little.
+ * animal itself. If it is `lively`, they change places all the time, but only a little. From `far`
+ * away, half of them are enough.
  */
 export function eachMember(
   { species, adult, id }: AnimalView,
   time: number,
   lively: boolean,
+  far: boolean,
   visit: (member: Member) => void,
 ): void {
-  const count = SIZES[species]?.[adult ? 0 : 1] ?? 1;
+  const whole = SIZES[species]?.[adult ? 0 : 1] ?? 1;
+  const count = far ? Math.ceil(whole / 2) : whole;
   if (count === 1) {
     visit({ x: 0, y: 0, phase: 0 });
     return;

@@ -1,5 +1,6 @@
 import type { DisasterView } from '../live/frame.ts';
 import { CELL, type Size } from './camera.ts';
+import { shareOf } from './motion.ts';
 import type { Painter } from './painter.ts';
 import type { Sprites } from './sprites.ts';
 
@@ -77,8 +78,7 @@ export class Turmoil {
   private force(time: number): number {
     if (!this.quake) return 0;
     const { since, until } = this.quake;
-    const share = Math.min(1, Math.max(0, (time - since) / (until - since)));
-    return Math.sin(share * Math.PI);
+    return Math.sin(shareOf(time, since, until) * Math.PI);
   }
 
   /** How far the whole map is moved to the side and down. Only for those who like motion. */

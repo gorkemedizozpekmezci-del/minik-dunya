@@ -2,14 +2,16 @@ import { Terrain } from '../sim/index.ts';
 import { CELL, type Size } from './camera.ts';
 import { isSnowy, leavesOf, type Leaves } from './dress.ts';
 import type { Broadleaf, Conifer } from './plants.ts';
-import { getSprites, type Sprite } from './sprites.ts';
+import { getSprites, type Plant, type Sprite } from './sprites.ts';
 
-/** As tall as the tallest tree with its shadow. */
-export const STRIP = 26;
+/** Nothing that stands on the ground is taller, or reaches further to a side from its middle. */
+export const STRIP = 32;
+export const REACH = 16;
 /** Bushes are at the back of their cells, so that animals can stand in front of them. */
 export const LAYERS = [0, 1] as const;
-const FEET = [0.5, 0.9] as const;
+const FEET = [8, 14] as const;
 type Layer = (typeof LAYERS)[number];
+const NOBODY = 255;
 
 /** What grows how often. */
 const TREES: readonly Broadleaf[] = ['oak', 'linden', 'linden', 'birch', 'oak', 'linden', 'birch'];
@@ -24,7 +26,7 @@ export interface Strip {
   index: number;
   row: number;
   layer: Layer;
-  /** Where the feet are, in pixels of the art. */
+  /** The lowest row of what stands there, in pixels of the art. */
   foot: number;
 }
 
@@ -39,6 +41,10 @@ function layerOf(kind: number | undefined): Layer | undefined {
 export class Scenery {
   /** How much stands in each strip. */
   private readonly used: Uint16Array;
+  /** The layer of what stands in each cell, or `NOBODY`. */
+  private readonly standing: Uint8Array;
+  /** How many plants and rocks reach into each cell, also from the cells around it. */
+  private readonly reaching: Uint8Array;
   readonly strips: readonly Strip[];
 
   constructor(
@@ -49,10 +55,12 @@ export class Scenery {
     private readonly dresses: Uint8Array,
   ) {
     this.used = new Uint16Array(map.height * LAYERS.length);
+    this.standing = new Uint8Array(map.width * map.height).fill(NOBODY);
+    this.reaching = new Uint8Array(map.width * map.height);
     this.strips = Array.from(this.used, (_, index) => {
       const row = Math.floor(index / LAYERS.length);
       const layer = LAYERS[index % LAYERS.length] as Layer;
-      return { index, row, layer, foot: (row + FEET[layer]) * CELL };
+      return { index, row, layer, foot: row * CELL + FEET[layer] };
     });
     terrain.forEach((kind, at) => {
       this.count(at, layerOf(kind), 1);
@@ -67,6 +75,25 @@ export class Scenery {
     if (layer === undefined) return;
     const { index } = this.stripAt(at, layer);
     this.used[index] = (this.used[index] ?? 0) + change;
+    this.standing[at] = change > 0 ? layer : NOBODY;
+    const { width } = this.map;
+    const [x, y] = [at % width, Math.floor(at / width)];
+    for (let line = Math.max(0, y - 2); line <= y; line++) {
+      for (let column = Math.max(0, x - 1); column <= Math.min(width - 1, x + 1); column++) {
+        const cell = line * width + column;
+        this.reaching[cell] = (this.reaching[cell] ?? 0) + change;
+      }
+    }
+  }
+
+  /** Whether something of a strip stands in a column. */
+  has({ row, layer }: Strip, column: number): boolean {
+    return this.standing[row * this.map.width + column] === layer;
+  }
+
+  /** Whether there is anything in a cell that could hide what is behind it. */
+  isHiding(at: number): boolean {
+    return this.reaching[at] !== 0;
   }
 
   /** The strips of a row, from back to front. */
@@ -110,29 +137,37 @@ export class Scenery {
     if (layer !== undefined) changed(this.stripAt(at, layer));
   }
 
-  /** Goes through a strip from left to right. `left` and `top` are where a sprite is on the map. */
-  each(
-    { row, layer, foot }: Strip,
+  /** The same for the shadows right below them. */
+  eachContact(
+    strip: Strip,
     from: number,
     to: number,
     draw: (sprite: Sprite, left: number, top: number) => void,
   ): void {
+    this.each(strip, from, to, ({ contact }, _left, _top, middle) => {
+      draw(contact, Math.round(middle - contact.width / 2), strip.foot - (contact.height >> 1));
+    });
+  }
+
+  /** Goes through a strip from left to right. `left` and `top` are where a plant is on the map. */
+  each(
+    { row, layer, foot }: Strip,
+    from: number,
+    to: number,
+    draw: (plant: Plant, left: number, top: number, middle: number) => void,
+  ): void {
     const first = row * this.map.width;
     for (let x = Math.max(0, from); x < Math.min(this.map.width, to); x++) {
       const at = first + x;
-      if (layerOf(this.terrain[at]) !== layer) continue;
-      const sprite = this.spriteAt(at);
+      if (this.standing[at] !== layer) continue;
+      const plant = this.plantAt(at);
       // Not all in a line.
-      const nudge = ((at * 13) % 5) - 2;
-      draw(
-        sprite,
-        Math.round((x + 0.5) * CELL + nudge - sprite.width / 2),
-        foot + 2 - sprite.height,
-      );
+      const middle = (x + 0.5) * CELL + ((at * 13) % 5) - 2;
+      draw(plant, Math.round(middle - plant.width / 2), foot + 1 - plant.height, middle);
     }
   }
 
-  private spriteAt(at: number): Sprite {
+  private plantAt(at: number): Plant {
     const dress = this.dresses[at] ?? 0;
     const { trees, conifers, seedlings, burnt, fallen, rocks, bushes } =
       getSprites().plants[isSnowy(dress) ? 'snowy' : 'plain'];
@@ -142,7 +177,7 @@ export class Scenery {
     if (kind === Terrain.rock) return pick(rocks);
     if (kind === Terrain.burnt) return burnt;
     if (kind === Terrain.fallen) return fallen;
-    if (kind === Terrain.bush) return pick(bushes)[this.levels[at] ?? 0] as Sprite;
+    if (kind === Terrain.bush) return pick(bushes)[this.levels[at] ?? 0] as Plant;
     if (this.levels[at] === 0) {
       return isBroadleaf(at) ? seedlings.broad[leavesOf(dress)] : seedlings.conifer;
     }

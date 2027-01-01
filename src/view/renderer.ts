@@ -26,10 +26,12 @@ import { Wardrobe, isSnowy } from './dress.ts';
 import { CELL, limitCamera, toMap, type Camera, type Size } from './camera.ts';
 import { Easel } from './easel.ts';
 import { CROWN, Wings, canFly, eachMember } from './flight.ts';
+import { Gaits } from './gait.ts';
 import { Ground, type Bounds } from './ground.ts';
 import { Miniature } from './miniature.ts';
-import { drawButterflies, drawFalling, drawFireflies, type Fill } from './details.ts';
-import { lookAt, placeAnimal, sunAt, type Motion } from './motion.ts';
+import { drawButterflies, drawFalling, eachFirefly, type Fill } from './details.ts';
+import { FireLights, fireflyLight, flameAt, goldAt, type Light } from './lights.ts';
+import { lookAt, newMotion, placeAnimal, sunAt, type Motion } from './motion.ts';
 import { DARK, LIGHT, RIPPLE_STEPS, type Box, type Land } from './painter.ts';
 import { inkStep, inksAt } from './palette.ts';
 import { Scenery } from './scenery.ts';
@@ -56,6 +58,11 @@ const [LEGS, HIDDEN] = [2, 3];
 /** The shadow of a bird moves away from it while it climbs, by so much of its height. */
 const SHADOW_SHIFT = 0.45;
 
+/**
+ * How far from its feet something of an animal can be seen, in pixels of the art: a hawk in the air, or
+ * a deer with a sign above its antlers.
+ */
+const MARGIN = 52;
 /** Ticks between two looks at the snow and the leaves. */
 const DRESS_PAUSE = 10;
 /** Whatever is as small as a pixel of the art is left out from further away, in pixels of the device. */
@@ -102,6 +109,12 @@ export class Renderer {
   private readonly visible: Visible[] = [];
   private readonly probe = newVisible();
   private readonly wings = new Wings();
+  private readonly gaits = new Gaits();
+  private readonly fireLights: FireLights;
+  private readonly lights: Light[] = [];
+  /** Whether the pixels of the art are smaller than those of the screen. */
+  private far = false;
+  private readonly signs: { x: number; y: number; kind: keyof typeof SIGNS }[] = [];
 
   /** `onPainter` is called when the way of drawing has changed. */
   constructor(
@@ -118,6 +131,7 @@ export class Renderer {
     });
     this.wardrobe = new Wardrobe(map);
     this.tracks = new Tracks(map.width);
+    this.fireLights = new FireLights(map.width);
     const { dresses } = this.wardrobe;
     this.ground = new Ground(map, this.terrain, this.levels, dresses);
     looks.forEach((look, at) => {
@@ -267,13 +281,15 @@ export class Renderer {
     const { frame, ground } = this;
     if (!frame) return ground.waiting;
     const dark = this.alwaysDay ? 0 : 1 - daylightAt(Math.floor(time)) / 100;
+    const gold = this.alwaysDay ? 0 : goldAt(time);
     const disaster = frameDisaster(frame);
     const [weather, wind] = [frameWeather(frame), frameWind(frame)];
     const sky = this.sky.fade(
-      { weather, wind, dark, disaster: disaster?.kind },
+      { weather, wind, dark, gold, disaster: disaster?.kind },
       this.lively ? seconds : Infinity,
     );
-    return this.turmoil.fade(disaster, seconds, this.lively) || sky || ground.waiting;
+    const fires = this.fireLights.fade(this.fires, seconds);
+    return this.turmoil.fade(disaster, seconds, this.lively) || sky || fires || ground.waiting;
   }
 
   get currentFrame(): Int32Array | undefined {
@@ -302,19 +318,27 @@ export class Renderer {
   }
 
   /** The animal at a point of the screen, or 0. */
-  pick(x: number, y: number, time: number): number {
+  pick(left: number, top: number, time: number): number {
     if (!this.frame) return 0;
-    const point = toMap(this.camera, this.screen, x, y);
+    const point = toMap(this.camera, this.screen, left, top);
     // At least as large as a fingertip.
-    let nearest = Math.max(10, 22 / this.camera.zoom);
+    const reach = Math.max(10, 22 / this.camera.zoom);
+    let nearest = Infinity;
     let found = 0;
     const { animal, motion } = this.probe;
     for (let index = 0; index < animalCount(this.frame); index++) {
       readAnimal(this.frame, index, animal);
       placeAnimal(animal, time, this.map.width, motion);
       const height = canFly(animal.species) ? this.wings.lastOf(animal.id) : 0;
-      const distance = Math.hypot(motion.x - point.x, motion.y - height - 5 - point.y);
-      if (distance < nearest) {
+      const body = this.sprites.animal(animal, 'stand', 1);
+      // Large animals can also be touched further away from their middle.
+      const [wide, high] = [body.width, body.height].map((side) => Math.max(0, side / 2 - 8));
+      const x = Math.abs(motion.x - point.x);
+      const y = Math.abs(motion.y - height - body.height / 2 - point.y);
+      const outside = Math.hypot(Math.max(0, x - (wide ?? 0)), Math.max(0, y - (high ?? 0)));
+      // Of two that are both below the finger, the closer one.
+      const distance = outside + Math.hypot(x, y) / 10;
+      if (outside < reach && distance < nearest) {
         nearest = distance;
         found = animal.id;
       }
@@ -390,6 +414,8 @@ export class Renderer {
     const [width, height] = [Math.round(screen.width * ratio), Math.round(screen.height * ratio)];
     this.camera = limitCamera(this.camera, screen, map);
     const zoom = this.camera.zoom * ratio;
+    const detailed = zoom >= DETAIL_ZOOM;
+    this.far = !detailed;
     const shake = this.lively ? this.turmoil.shake(time, beat) : NO_SHAKE;
     const left = Math.round(width / 2 - this.camera.x * zoom + shake[0] * ratio);
     const top = Math.round(height / 2 - this.camera.y * zoom + shake[1] * ratio);
@@ -397,8 +423,9 @@ export class Renderer {
     const bounds: Bounds = {
       x0: Math.max(0, Math.floor(-left / side)),
       x1: Math.min(map.width, Math.ceil((width - left) / side)),
-      y0: Math.max(0, Math.floor(-top / side)),
-      y1: Math.min(map.height, Math.ceil((height - top) / side) + 1),
+      // Shadows reach down from the row above, and trees up from the two rows below.
+      y0: Math.max(0, Math.floor(-top / side) - 1),
+      y1: Math.min(map.height, Math.ceil((height - top) / side) + 2),
     };
     const { sky, lively, turmoil } = this;
     const wind = lively ? { side: sky.side, force: sky.force } : { side: 0, force: 0 };
@@ -410,7 +437,6 @@ export class Renderer {
     this.ground.paint(bounds, painter.putGround);
     painter.drawGround(this.lively ? Math.floor(beat * 1.1) % RIPPLE_STEPS : 0);
     this.collect(-left / zoom, -top / zoom, width / zoom, height / zoom, time);
-    const detailed = zoom >= DETAIL_ZOOM;
     this.drawBelow(ratio, time);
     if (detailed) this.drawPrints(bounds, time);
     if (lively) this.drawRings(zoom, beat);
@@ -419,9 +445,8 @@ export class Renderer {
     this.drawBirds(ratio, time);
     turmoil.drawTornado(painter, beat, lively);
     if (detailed && lively) this.drawFlying(bounds, time, beat);
-    this.sky.drawNight(painter, width, height);
-    if (detailed && lively) this.drawLights(bounds, time, beat);
-    if (this.sky.dark > 0) this.drawGlow(bounds, beat);
+    this.drawLights(bounds, time, lively ? beat : 0, detailed);
+    this.drawSigns();
     turmoil.drawBolt(painter, lively);
     this.sky.draw(painter, width, height, ratio, this.lively ? beat : 0);
     if (!this.bare) {
@@ -483,10 +508,31 @@ export class Renderer {
   private readonly isThick = (at: number): boolean =>
     this.terrain[at] === Terrain.meadow && (this.levels[at] ?? 0) >= 3 && !this.scenery.isSnowy(at);
 
-  private drawLights(bounds: Bounds, time: number, beat: number): void {
-    if (this.sky.dark < 0.6 || this.sky.clouds > 0.5 || seasonAt(Math.floor(time)) !== 'summer')
-      return;
-    drawFireflies(bounds, this.map.width, beat, this.isThick, this.fill);
+  /** The light of the sky, of fires and of fireflies, and what shines itself. */
+  private drawLights(bounds: Bounds, time: number, beat: number, detailed: boolean): void {
+    const { sky, lights, map } = this;
+    lights.length = 0;
+    // Their light also reaches the screen from further away.
+    this.fireLights.each(bounds.y0 - 3, bounds.y1 + 3, (light) => lights.push(light));
+    const summer = seasonAt(Math.floor(time)) === 'summer';
+    // They come out one after the other, and not at all in the rain.
+    const clear = Math.min(1, Math.max(0, (sky.dark - 0.5) * 2.5)) * (1 - sky.clouds);
+    const flies = lights.length;
+    if (detailed && summer && clear > 0) {
+      eachFirefly(bounds, map.width, beat, this.isThick, (x, y) => {
+        lights.push(fireflyLight(x, y, clear));
+      });
+    }
+    const { painter } = this.easel;
+    painter.light(sky.ambient, lights);
+    if (clear > 0.5) {
+      for (const { x, y } of lights.slice(flies)) {
+        this.fill('#b9b34f', x - 1, y, 3, 1);
+        this.fill('#b9b34f', x, y - 1, 1, 3);
+        this.fill('#fff3a0', x, y, 1, 1);
+      }
+    }
+    if (sky.dark > 0) this.drawGlow(bounds, beat);
   }
 
   private drawMark(
@@ -518,8 +564,7 @@ export class Renderer {
     this.visible.length = 0;
     if (!this.frame) return;
     this.wings.tidy(time);
-    // Birds are seen further up than where they are.
-    const margin = 40;
+    this.gaits.tidy(time);
     for (let index = 0; index < animalCount(this.frame); index++) {
       const entry = (this.pool[this.visible.length] ??= newVisible());
       readAnimal(this.frame, index, entry.animal);
@@ -527,11 +572,13 @@ export class Renderer {
       if (entry.animal.activity === 'climb') this.leanOnTree(entry);
       this.liftOrSink(entry, time);
       const inside =
-        x > left - margin &&
-        y > top - margin &&
-        x < left + width + margin &&
-        y < top + height + margin;
-      if (inside) this.visible.push(entry);
+        x > left - MARGIN &&
+        y > top - MARGIN &&
+        x < left + width + MARGIN &&
+        y < top + height + MARGIN;
+      if (!inside) continue;
+      this.gaits.follow(entry.animal, entry.motion, time, this.lively);
+      this.visible.push(entry);
     }
     this.visible.sort((a, b) => a.motion.y - b.motion.y);
   }
@@ -558,18 +605,27 @@ export class Renderer {
     motion.y = foot;
   }
 
-  /** Fish, frogs asleep under the ice, and the shadows of birds, which lie on the ground. */
+  /** Fish, frogs asleep under the ice, and the shadows right below animals and birds. */
   private drawBelow(ratio: number, time: number): void {
     const { painter } = this.easel;
     const sun = sunAt(time, 1, this.alwaysDay || !this.lively);
     for (const entry of this.visible) {
       const { animal, motion, height, flying } = entry;
+      const shadow = this.sprites.shadow(animal.species, animal.adult);
+      const half = shadow.height >> 1;
+      // From far away, nobody sees the shadow of a mouse.
+      const clear = shadow.width * this.camera.zoom * ratio >= 3;
       if (this.isSunken(entry)) this.drawAnimal(entry, ratio, time);
-      else if (flying) {
-        const shadow = this.sprites.shadow(animal.species, animal.adult);
+      else if (!clear) continue;
+      else if (!flying) {
+        if (entry.wet || height > 0) continue;
+        eachMember(animal, time, this.lively, this.far, ({ x, y }) => {
+          painter.stamp(shadow, motion.x + x, motion.y + y + half);
+        });
+      } else {
         const shift = height * SHADOW_SHIFT * sun.lean;
-        eachMember(animal, time, this.lively, ({ x, y }) => {
-          painter.stamp(shadow, motion.x + x + shift, motion.y + y + 1, 0.85);
+        eachMember(animal, time, this.lively, this.far, ({ x, y }) => {
+          painter.stamp(shadow, motion.x + x + shift, motion.y + y + half, 0.85);
         });
       }
     }
@@ -646,9 +702,7 @@ export class Renderer {
 
   private drawFlame(at: number, beat: number, alpha: number): { x: number; y: number } {
     const { flames } = this.sprites;
-    // Not all in a line.
-    const x = ((at % this.map.width) + 0.5) * CELL + ((at * 29) % 9) - 4;
-    const y = (Math.floor(at / this.map.width) + 0.9) * CELL + ((at * 17) % 7) - 4;
+    const { x, y } = flameAt(at, this.map.width);
     const turn = Math.floor((this.lively ? beat : 0) * 2 + ((at * 7) % 10) / 10) + at;
     this.easel.painter.stamp(flames[turn % flames.length] as Sprite, x, y, alpha);
     return { x, y };
@@ -662,7 +716,6 @@ export class Renderer {
     const shadow = this.sprites.shadow(species, adult);
     const size = shadow.width / 2;
     const swimming = entry.wet && !this.isFrozen(animal.at);
-    if (!flying && !entry.wet && height === 0) painter.stamp(shadow, x, y + 1);
     if (id === this.selected && !this.bare) {
       const zoom = this.camera.zoom * ratio;
       const wide = TRAITS[species].flock ? size + 8 : size;
@@ -679,7 +732,7 @@ export class Renderer {
     const alpha = sunken ? this.clearness(animal.at) : 1;
     const legs = activity === 'hide' && species === 'frog' ? HIDDEN : LEGS;
     let lifted = 0;
-    eachMember(animal, time, this.lively, (member) => {
+    eachMember(animal, time, this.lively, this.far, (member) => {
       const { pose, picture, lift } = lookAt(animal, motion, time + member.phase, this.lively);
       lifted = lift;
       const sprite = this.sprites.animal(animal, pose, facing, picture);
@@ -701,7 +754,8 @@ export class Renderer {
     else if (activity === 'court') this.sign(x, head, 'heart');
     else if (activity === 'rest' || activity === 'hibernate') {
       const drift = this.lively ? (time / 6 + id) % 4 : 1;
-      this.sign(x + size * 1.3 * facing + drift, y - height - 9 - drift, 'sleep');
+      const back = this.sprites.animal(animal, 'sleep', 1).height;
+      this.sign(x + size * 1.3 * facing + drift, y - height - back - 3 - drift, 'sleep');
     }
   }
 
@@ -720,10 +774,18 @@ export class Renderer {
 
   /** A small sign above an animal. */
   private sign(x: number, y: number, kind: keyof typeof SIGNS): void {
-    const { color, pixels } = SIGNS[kind];
-    for (const [dx, dy, width, height] of pixels) {
-      this.easel.painter.fill(color, x + dx, y + dy, width, height);
+    this.signs.push({ x, y, kind });
+  }
+
+  /** They are not a part of the world: no tree is in front of them, and no night makes them dark. */
+  private drawSigns(): void {
+    for (const { x, y, kind } of this.signs) {
+      const { color, pixels } = SIGNS[kind];
+      for (const [dx, dy, width, height] of pixels) {
+        this.fill(color, x + dx, y + dy, width, height);
+      }
     }
+    this.signs.length = 0;
   }
 }
 
@@ -748,17 +810,14 @@ const SIGNS = {
   sleep: {
     color: '#fffaf0',
     pixels: [
-      [0, -3, 3, 1],
+      [0, -4, 4, 1],
+      [2, -3, 1, 1],
       [1, -2, 1, 1],
-      [0, -1, 3, 1],
+      [0, -1, 4, 1],
     ],
   },
 } as const;
 
 function newVisible(): Visible {
   return { animal: emptyView(), motion: newMotion(), height: 0, flying: false, wet: false };
-}
-
-function newMotion(): Motion {
-  return { x: 0, y: 0, moving: false, progress: 0 };
 }

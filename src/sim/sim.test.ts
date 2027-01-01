@@ -12,6 +12,7 @@ import {
   stepWorld,
   type Settings,
   type World,
+  type WorldSize,
 } from './index.ts';
 import { Draw, draw, tickKey } from './random.ts';
 import { TRAITS, type Species } from './species.ts';
@@ -308,6 +309,41 @@ describe('a pack', () => {
       expect(dead.food).toBe(3000);
     }
     expect(hunts).toBeGreaterThan(0);
+  });
+});
+
+describe('a partner', () => {
+  const pairAt = (size: WorldSize, species: Species, apart: number) => {
+    const terrain = createTerrain(size, (x, y) =>
+      y < 3 && x < 100 ? Terrain.water : Terrain.meadow,
+    );
+    const world = makeEmpty({ size, terrain });
+    const middle = 60 * world.width + 50;
+    const ready = { food: FULL, water: FULL, rest: FULL };
+    addAnimal(world, species, middle, ready);
+    addAnimal(world, species, middle + apart, ready);
+    for (let i = 0; i < 12; i++) {
+      stepWorld(world);
+      if (world.animals.some(({ activity }) => activity === 'court')) return true;
+    }
+    return false;
+  };
+
+  it('is heard from far away by hunters, but only on the maps with more room', () => {
+    for (const size of ['broad', 'vast'] as const) {
+      expect(pairAt(size, 'wolf', 30)).toBe(true);
+      expect(pairAt(size, 'fox', 30)).toBe(true);
+      expect(pairAt(size, 'wolf', 60)).toBe(false);
+      expect(pairAt(size, 'deer', 30)).toBe(false);
+      expect(pairAt(size, 'owl', 60)).toBe(true);
+    }
+    // These have the rules of 2.0.0, which must not change.
+    for (const size of ['wide', 'giant'] as const) {
+      expect(pairAt(size, 'wolf', 30)).toBe(false);
+      expect(pairAt(size, 'wolf', 8)).toBe(true);
+      expect(pairAt(size, 'owl', 60)).toBe(false);
+      expect(pairAt(size, 'owl', 30)).toBe(true);
+    }
   });
 });
 

@@ -4,7 +4,7 @@ import { useI18n } from '../i18n/useI18n.ts';
 import { writeLink } from '../share/link.ts';
 import { MAX_FILE, toSaveData, type Save } from '../share/save.ts';
 import { MAX_WORLD_NAME } from '../share/text.ts';
-import { WORLD_IDS, readyWorld, type WorldId } from '../worlds/index.ts';
+import { NEW_WORLDS, readyWorld, type NewWorldId } from '../worlds/index.ts';
 import { Button, DIALOG } from './controls.tsx';
 import { MapPreview } from './Drawing.tsx';
 import { saveFile } from './files.ts';
@@ -23,7 +23,7 @@ interface WorldsDialogProps {
 }
 
 /** A new world on the same map is another story every time. */
-export const newWorld = (id: WorldId) => readyWorld(id, Math.floor(Math.random() * 2 ** 32));
+export const newWorld = (id: NewWorldId) => readyWorld(id, Math.floor(Math.random() * 2 ** 32));
 
 function download({ name, ...save }: Save): void {
   const data = JSON.stringify(toSaveData({ name, ...save }));
@@ -37,7 +37,7 @@ export function WorldsDialog({ ref, seen, onSwitch }: WorldsDialogProps) {
   const notice = useStore(library.store, (state) => state.notice);
   const file = useRef<HTMLInputElement>(null);
   const maps = useMemo(
-    () => (seen ? WORLD_IDS.map((id) => ({ id, map: readyWorld(id, 0) })) : []),
+    () => (seen ? NEW_WORLDS.map((id) => ({ id, map: readyWorld(id, 0) })) : []),
     [seen],
   );
   const go = async (change: Promise<boolean>) => {

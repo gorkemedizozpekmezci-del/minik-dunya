@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GENES, SPECIES } from '../sim/index.ts';
-import { ANIMALS, POSES, dressPoses } from './animals.ts';
+import { POSES, drawnAnimal, dressPoses } from './animals.ts';
 import { USUAL, coatIndex, eachCoat, furColors, mix, resize } from './coats.ts';
 
 const brightness = (color: string) =>
@@ -19,7 +19,7 @@ describe('coats', () => {
   it('get darker with every shade, but eyes and white parts stay', () => {
     expect(mix('#000000', '#ffffff', 0.5)).toBe('#808080');
     for (const species of SPECIES) {
-      const { palette } = ANIMALS[species];
+      const { palette } = drawnAnimal(species);
       const colors = Array.from({ length: GENES.shade }, (_, shade) =>
         furColors(species, palette, shade),
       );
@@ -34,7 +34,7 @@ describe('coats', () => {
 
   it('change the marks and the size, and every pixel has a color', () => {
     for (const species of SPECIES) {
-      const colors = furColors(species, ANIMALS[species].palette, 1);
+      const colors = furColors(species, drawnAnimal(species).palette, 1);
       const size = (build: number) => dressPoses(species, true, 0, build).stand[0] ?? [];
       const widths = [0, 1, 2].map((build) => size(build)[0]?.length ?? 0);
       expect(widths).toEqual([(widths[1] ?? 0) - 1, widths[1], (widths[1] ?? 0) + 1]);

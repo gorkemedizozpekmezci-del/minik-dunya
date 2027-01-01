@@ -5,7 +5,9 @@ import {
   MAX_TICK,
   SETTINGS,
   Terrain,
+  WORLD_SIZES,
   applyAction,
+  createTerrain,
   createWorld,
   fingerprint,
   isSound,
@@ -16,6 +18,7 @@ import {
   type Animal,
   type Disaster,
   type Snapshot,
+  type WorldSize,
 } from './index.ts';
 import { animals, anyActions, anySetup, at, findFaults, makeSetup } from './testing.ts';
 
@@ -49,6 +52,16 @@ describe('a snapshot', () => {
       }),
       { numRuns: 40 },
     );
+  });
+
+  it('keeps the size of its world, also if another one is just as wide', () => {
+    for (const size of Object.keys(WORLD_SIZES) as WorldSize[]) {
+      const terrain = createTerrain(size, () => Terrain.meadow);
+      const snapshot = takeSnapshot(createWorld(makeSetup({ size, terrain })));
+      expect(snapshot.size).toBe(size);
+      const { capacity, call } = WORLD_SIZES[size];
+      expect(restoreWorld(snapshot)).toMatchObject({ size, capacity, call });
+    }
   });
 
   it('is only used if the engine can go on from it', () => {

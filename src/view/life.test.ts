@@ -2,17 +2,18 @@ import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { emptyView, type AnimalView } from '../live/frame.ts';
 import { ACTIVITIES, SPECIES, TICKS_PER_DAY, Terrain } from '../sim/index.ts';
-import { ANIMALS } from './animals.ts';
+import { drawnAnimal } from './animals.ts';
+import { isBeast } from './beasts.ts';
 import { CELL } from './camera.ts';
-import { drawButterflies, drawFalling, drawFireflies, type Fill } from './details.ts';
+import { drawButterflies, drawFalling, eachFirefly, type Fill } from './details.ts';
 import type { Leaves } from './dress.ts';
 import { CROWN, Wings, canFly, eachMember } from './flight.ts';
+import { Gaits } from './gait.ts';
 import { CHUNK, FOAM, Ground, WATER } from './ground.ts';
-import { lookAt, placeAnimal, sunAt, type Motion } from './motion.ts';
+import { lookAt, newMotion, placeAnimal, sunAt } from './motion.ts';
 import { FADED, Tracks } from './tracks.ts';
 
 const WIDTH = 40;
-const newMotion = (): Motion => ({ x: 0, y: 0, moving: false, progress: 0 });
 const animalOf = (changes: Partial<AnimalView>): AnimalView => ({ ...emptyView(), ...changes });
 
 describe('birds', () => {
@@ -49,9 +50,9 @@ describe('birds', () => {
 });
 
 describe('a flock', () => {
-  const membersOf = (changes: Partial<AnimalView>, time = 0, lively = true) => {
+  const membersOf = (changes: Partial<AnimalView>, time = 0, lively = true, far = false) => {
     const places: { x: number; y: number }[] = [];
-    eachMember(animalOf(changes), time, lively, ({ x, y }) => places.push({ x, y }));
+    eachMember(animalOf(changes), time, lively, far, ({ x, y }) => places.push({ x, y }));
     return places;
   };
 
@@ -65,6 +66,13 @@ describe('a flock', () => {
     }
   });
 
+  it('is only half as many from far away, and never nobody', () => {
+    const flock = membersOf({ species: 'songbird' });
+    const few = membersOf({ species: 'songbird' }, 0, true, true);
+    expect(few).toEqual(flock.slice(0, Math.ceil(flock.length / 2)));
+    expect(membersOf({ species: 'deer' }, 0, true, true)).toHaveLength(1);
+  });
+
   it('only moves by itself if it is lively', () => {
     const fish = { species: 'fish', adult: true, id: 7 } as const;
     expect(membersOf(fish, 0, false)).toEqual(membersOf(fish, 50, false));
@@ -76,7 +84,9 @@ describe('the pictures of an animal', () => {
   const walking = { from: 100, at: 101, since: 0, until: 10 };
   const lookOf = (changes: Partial<AnimalView>, time: number, lively = true) => {
     const animal = animalOf(changes);
-    return lookAt(animal, placeAnimal(animal, time, WIDTH, newMotion()), time, lively);
+    const motion = placeAnimal(animal, time, WIDTH, newMotion());
+    new Gaits().follow(animal, motion, time, lively);
+    return lookAt(animal, motion, time, lively);
   };
   const picturesOf = (changes: Partial<AnimalView>, until: number, lively = true) =>
     new Set(
@@ -101,26 +111,61 @@ describe('the pictures of an animal', () => {
               time,
               lively,
             );
-            const { adult, young } = ANIMALS[species];
+            const { adult, young } = drawnAnimal(species);
             expect((rest.adult ? adult : young)[pose][picture]).toBeDefined();
             expect(lift).toBeGreaterThanOrEqual(0);
-            expect(lift).toBeLessThanOrEqual(activity === 'blown' ? 11 : 6);
+            const leaps = species === 'fox' || species === 'wolf';
+            expect(lift).toBeLessThanOrEqual(activity === 'blown' ? 11 : leaps ? 9 : 6);
           }
         },
       ),
     );
   });
 
-  it('are four for each step, others for a run, and it leaps', () => {
+  it('are four or six for each step, and others for a run, in which it leaves the ground', () => {
     for (const species of SPECIES) {
-      expect(picturesOf({ species, activity: 'wander', ...walking }, 10).size).toBeGreaterThan(3);
-      const run = picturesOf({ species, activity: 'flee', ...walking }, 10);
-      expect([...run].filter((name) => name.startsWith('run'))).toHaveLength(4);
-      expect(lookOf({ species, activity: 'flee', ...walking }, 5).lift).toBeGreaterThan(1);
+      const far = { from: 100, at: 140, since: 0, until: 30 };
+      // Hawks and owls mostly glide.
+      const glides = species === 'hawk' || species === 'owl';
+      const count = isBeast(species) ? 6 : glides ? 2 : 4;
+      const walk = picturesOf({ species, activity: 'wander', ...far }, 30);
+      expect([...walk].filter((name) => name.startsWith('walk')).length).toBeGreaterThanOrEqual(
+        count,
+      );
+      const lifts = Array.from({ length: 60 }, (_, half) => {
+        return lookOf({ species, activity: 'flee', ...walking }, half / 6);
+      });
+      expect(new Set(lifts.map(({ pose }) => pose))).toContain('run');
+      expect(Math.max(...lifts.map(({ lift }) => lift))).toBeGreaterThan(1);
     }
-    const hunt = { activity: 'hunt', ...walking } as const;
-    const leap = (species: 'fox' | 'wolf') => lookOf({ species, ...hunt }, 5).lift;
-    expect(leap('fox')).toBeGreaterThan(leap('wolf'));
+  });
+
+  it('show hunters that sneak, rush, and leap onto their prey in the end', () => {
+    for (const species of ['fox', 'wolf'] as const) {
+      const at = (changes: Partial<AnimalView>, time: number) =>
+        lookOf({ species, ...walking, ...changes }, time);
+      expect(at({ activity: 'hunt', until: 5 }, 2).pose).toBe('walk');
+      expect(at({ activity: 'hunt', until: 3 }, 2).pose).toBe('run');
+      // The meal takes longer than the leap.
+      const leap = [0, 2, 3.9, 4, 20].map((time) => at({ activity: 'eat', until: 25 }, time));
+      expect(leap.map(({ pose }) => pose)).toEqual(['leap', 'leap', 'leap', 'eat', 'eat']);
+      expect(new Set(leap.slice(0, 3).map(({ picture }) => picture)).size).toBe(3);
+      expect(leap[1]?.lift).toBeGreaterThan(5);
+      expect(leap[0]?.lift).toBe(0);
+      expect(leap[2]?.lift).toBeLessThan(1);
+      // Nobody jumps for those who prefer less motion.
+      expect(lookOf({ species, ...walking, activity: 'eat', until: 25 }, 2, false).lift).toBe(0);
+    }
+    expect(lookOf({ species: 'bear', ...walking, activity: 'eat', until: 25 }, 2).pose).toBe('run');
+  });
+
+  it('show a fox that jumps onto a mouse now and then', () => {
+    const mouse = { species: 'fox', activity: 'mouse', from: 5, at: 5, id: 5 } as const;
+    const bites = Array.from({ length: 10 }, (_, bite) =>
+      lookOf({ ...mouse, since: bite * 4, until: bite * 4 + 4 }, bite * 4 + 2),
+    );
+    expect(bites.filter(({ pose }) => pose === 'leap')).toHaveLength(2);
+    expect(Math.max(...bites.map(({ lift }) => lift))).toBe(9);
   });
 
   it('show how it breathes, chews, drinks, picks berries and looks around', () => {
@@ -222,6 +267,11 @@ describe('small life', () => {
   const everywhere = () => true;
 
   it('stays near its home, and moves without jumps', () => {
+    const drawFireflies: typeof drawButterflies = (bounds, width, beat, isHome, fill) => {
+      eachFirefly(bounds, width, beat, isHome, (x, y) => {
+        fill('#fff3a0', x, y, 1, 1);
+      });
+    };
     for (const draw of [drawButterflies, drawFireflies]) {
       const at = (beat: number) =>
         collect((fill) => {
@@ -261,7 +311,7 @@ describe('small life', () => {
 });
 
 describe('the shore', () => {
-  it('has three rows of foam all around the land, and none further out', () => {
+  it('has three rows of foam all around the land, and water that gets deeper further out', () => {
     const map = { width: CHUNK, height: CHUNK };
     const terrain = new Uint8Array(CHUNK * CHUNK).fill(Terrain.water);
     terrain[5 * CHUNK + 5] = Terrain.rock;
@@ -281,7 +331,13 @@ describe('the shore', () => {
       expect([at(from - away, middle), at(to + away, middle)]).toEqual([ink, ink]);
       expect(at(middle, from - away)).toBe(ink);
     }
-    expect([at(from - 4, middle), at(to + 4, middle), at(1, 1)]).toEqual([WATER, WATER, WATER]);
+    expect([at(from - 4, middle), at(to + 4, middle)]).toEqual([WATER, WATER]);
+    // Each tone comes after the one before it. Where two of them meet, they are mixed in dots.
+    const tones = Array.from({ length: from - 3 }, (_, away) => at(from - 4 - away, middle) ?? 0);
+    expect(new Set(tones)).toEqual(new Set([WATER, WATER + 1, WATER + 2, WATER + 3]));
+    tones.forEach((tone, index) => {
+      for (const later of tones.slice(index + 1)) expect(later).toBeGreaterThanOrEqual(tone - 1);
+    });
     // Around the corner, where another cell begins.
     expect(at(from - 1, from - 1)).toBe(FOAM + 1);
   });

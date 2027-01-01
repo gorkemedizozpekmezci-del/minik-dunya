@@ -7,11 +7,14 @@ import { GOLDEN } from '../src/sim/golden.ts';
 import {
   SPECIES,
   Terrain,
+  applyAction,
   createWorld,
   forSpecies,
   stepWorld,
   takeSnapshot,
   type Species,
+  type World,
+  type WorldSetup,
 } from '../src/sim/index.ts';
 import { newSave, toSaveData } from '../src/share/save.ts';
 import { readyWorld } from '../src/worlds/index.ts';
@@ -157,7 +160,7 @@ const strongestFlash = (page: Page) =>
 
 /** Ticks of a day at 1x, and of a year. */
 const [DAY, YEAR] = [1200, 9600];
-const WINTER = (YEAR * 3) / 4;
+const [SUMMER, WINTER] = [YEAR / 4, (YEAR * 3) / 4];
 
 /** Opens a paused world as it is at some time, from a file. It has `lived` for some ticks. */
 async function openAt(
@@ -169,6 +172,11 @@ async function openAt(
   const world = createWorld(setup);
   world.tick = Math.max(0, tick - lived);
   while (world.tick < tick) stepWorld(world);
+  await openSave(page, world, setup, tick);
+}
+
+/** Opens a paused world from a file, as it is now. */
+async function openSave(page: Page, world: World, setup: WorldSetup, tick: number): Promise<void> {
   const save = newSave('Later', setup);
   const samples = Math.floor(tick / 50) + 1;
   const counts = forSpecies((species) => new Array<number>(samples).fill(setup.animals[species]));
@@ -602,7 +610,7 @@ test('worlds can be saved to a file and opened again, but not from a wrong one',
   for (const [content, message] of [
     ['{"format":"minik-dunya"}', 'damaged'],
     [text.replace('"growth":200', '"growth":201'), 'damaged'],
-    [text.replace('"version":2', '"version":3'), 'newer version'],
+    [text.replace('"version":3', '"version":4'), 'newer version'],
     [text + ' '.repeat(5_000_000), 'too large'],
   ] as const) {
     await upload(content);
@@ -661,7 +669,7 @@ test('a link starts the same world elsewhere, and leaves the own worlds alone', 
   await elsewhere.goto(link);
   await expect(elsewhere.getByRole('status').first()).toContainText('The shared world is open');
   expect(elsewhere.url()).not.toContain('#');
-  await expect(counts(elsewhere)).toHaveText(texts(readyWorld('lakeside', 1).animals));
+  await expect(counts(elsewhere)).toHaveText(texts(readyWorld('lakes', 1).animals));
   const start = await look(elsewhere);
   // The same page is used again, with another link and with a broken one.
   await elsewhere.evaluate((next) => {
@@ -669,11 +677,11 @@ test('a link starts the same world elsewhere, and leaves the own worlds alone', 
   }, drawn);
   await expect.poll(() => look(elsewhere)).not.toBe(start);
   const before = await look(elsewhere);
-  await elsewhere.goto(link.replace('#world=2.', '#world=2.x'));
+  await elsewhere.goto(link.replace('#world=3.', '#world=3.x'));
   await expect(elsewhere.getByRole('alert')).toContainText('damaged');
   expect(await look(elsewhere)).toBe(before);
   await elsewhere.goto('about:blank');
-  await elsewhere.goto(link.replace('#world=2.', '#world=3.'));
+  await elsewhere.goto(link.replace('#world=3.', '#world=4.'));
   await expect(elsewhere.getByRole('alert')).toContainText('newer version');
   await context.close();
 });
@@ -764,7 +772,7 @@ test('the largest world runs, can be drawn on, and has a short link', async ({ p
   await button(page, 'Worlds').click();
   await saved(page, 'Shared world').getByRole('button', { name: 'Link' }).click();
   const address = worlds(page).getByRole('textbox', { name: 'Address of the link' });
-  await expect(address).toHaveValue(/#world=2\.wilderness\.[\w.-]{1,80}$/);
+  await expect(address).toHaveValue(/#world=3\.wilderness\.[\w.-]{1,80}$/);
 });
 
 test('two tabs do not write over each other', async ({ page, context }) => {
@@ -820,7 +828,7 @@ test('the chart shows the past, with the mouse and with the keyboard', async ({ 
   await page.keyboard.press('Home');
   await expect(time).toHaveAttribute(
     'aria-valuetext',
-    'Spring, year 1, Rabbit 90, Squirrel 24, Deer 24, Wild boar 12, Fox 8, Wolf 6, Bear 4',
+    'Spring, year 1, Rabbit 136, Squirrel 36, Deer 38, Wild boar 18, Fox 14, Wolf 10, Bear 7',
   );
   await page.keyboard.press('End');
   await expect(time).toHaveAttribute('aria-valuetext', /^Now/);
@@ -829,12 +837,12 @@ test('the chart shows the past, with the mouse and with the keyboard', async ({ 
   if (!box) throw new Error('The chart is not there');
   await page.mouse.move(box.x + 1, box.y + 20);
   await expect(chart.getByText('Spring, year 1', { exact: true })).toBeVisible();
-  await expect(chart.getByText('90', { exact: true }).first()).toBeVisible();
+  await expect(chart.getByText('136', { exact: true }).first()).toBeVisible();
   await page.mouse.move(box.x + 20, box.y - 200);
   await expect(chart.getByText('Now', { exact: true }).first()).toBeVisible();
   for (const [group, species] of [
-    ['Air', 'Flock of songbirds 14, Hawk 4, Owl 4'],
-    ['Water', 'Shoal of fish 16, Duck 10, Frog 12'],
+    ['Air', 'Flock of songbirds 22, Hawk 7, Owl 7'],
+    ['Water', 'Shoal of fish 26, Duck 16, Frog 18'],
   ] as const) {
     await button(page, group).click();
     await time.focus();
@@ -847,7 +855,7 @@ test('the chart shows the past, with the mouse and with the keyboard', async ({ 
   // The table has all of them.
   await chart.getByText('Summary table').click();
   await expect(chart.getByRole('row')).toHaveCount(1 + SPECIES.length);
-  await expect(chart.getByRole('row', { name: /^Deer 24 / })).toBeVisible();
+  await expect(chart.getByRole('row', { name: /^Deer 38 / })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(chart).toBeHidden();
   await expect(button(page, 'Population chart')).toBeFocused();
@@ -1015,6 +1023,166 @@ test('nothing flashes when it gets dark, and when snow begins to fall', async ({
   await button(page, 'Rain').click();
   flashes.push(await strongestFlash(page));
   expect(Math.max(...flashes)).toBeLessThan(0.25);
+});
+
+/** A summer night on a meadow, with fireflies, in the middle of which some cells burn. */
+async function openNight(page: Page, tick = SUMMER + 900): Promise<void> {
+  const empty = readyWorld('empty', 7);
+  const settings = { ...empty.settings, arrivals: 0, disasters: 0 };
+  const terrain = empty.terrain.map(() => Terrain.meadow);
+  const setup = { ...empty, settings, terrain };
+  const world = createWorld(setup);
+  world.tick = tick;
+  world.plants.fill(100);
+  const middle = Math.floor(world.height / 2) * world.width + Math.floor(world.width / 2);
+  const places = [middle];
+  applyAction(world, { kind: 'brush', brush: 'fire', size: 1, stroke: 1, places });
+  await openSave(page, world, setup, tick);
+  await expect(sky(page).nth(0)).toHaveText('Summer');
+}
+
+test('the lights of the evening, of fires and of fireflies never flash', async ({ page }) => {
+  const flashes: number[] = [];
+  // From the golden hour into the night, and out of it again.
+  for (const time of [700, 1080]) {
+    await openNight(page, SUMMER + time);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await button(page, '5×').click();
+    await button(page, 'Play').click();
+    flashes.push(await strongestFlash(page));
+    await button(page, 'Pause').click();
+  }
+  // Fires that are lit at night, and go out.
+  await openNight(page);
+  await openBrushes(page, 'Forces of nature');
+  await button(page, 'Fire').click();
+  await button(page, 'Play').click();
+  await button(page, 'Large').click();
+  const lighting = strongestFlash(page);
+  await page.waitForTimeout(400);
+  for (const x of [420, 640, 860]) await map(page).click({ position: { x, y: 330 } });
+  flashes.push(await lighting);
+  await button(page, 'Rain').click();
+  flashes.push(await strongestFlash(page));
+  expect(Math.max(...flashes), flashes.join(' ')).toBeLessThan(0.25);
+});
+
+test('the lights of a night stand still for those who prefer less motion', async ({ page }) => {
+  await openNight(page);
+  /** Which share of the picture shines. */
+  const shine = async () => {
+    const lit = await look(page);
+    return page.evaluate(async (image) => {
+      const picture = new Image();
+      picture.src = `data:image/png;base64,${image}`;
+      await picture.decode();
+      const canvas = document.createElement('canvas');
+      [canvas.width, canvas.height] = [picture.width, picture.height];
+      const context = canvas.getContext('2d');
+      context?.drawImage(picture, 0, 0);
+      const { data } = context?.getImageData(0, 0, picture.width, picture.height) ?? { data: [] };
+      let warm = 0;
+      for (let at = 0; at < data.length; at += 4) {
+        if ((data[at] ?? 0) > (data[at + 2] ?? 0) + 60) warm++;
+      }
+      return (warm / (data.length / 4)) * 100;
+    }, lit);
+  };
+  const calm = await shine();
+  expect(calm).toBeGreaterThan(1);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.waitForTimeout(300);
+  // The same lights for everyone. Only fireflies are somewhere else.
+  const lively = await shine();
+  expect(Math.abs(lively - calm)).toBeLessThan(calm * 0.5);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await button(page, 'Play').click();
+  const before = await glance(page);
+  await page.waitForTimeout(400);
+  expect(await difference(page, before, await glance(page))).toBeLessThan(0.5);
+});
+
+/** Counts the pictures of lights on the graphics card, and how large the last one is. */
+const watchLamps = (page: Page) =>
+  page.addInitScript(() => {
+    const lamps = { alive: 0, size: [0, 0] };
+    Object.assign(window, { lamps });
+    const gl = WebGL2RenderingContext.prototype;
+    const watch = (
+      name: 'createFramebuffer' | 'deleteFramebuffer' | 'texStorage2D',
+      tell: (options: unknown[]) => void,
+    ) => {
+      const original = Reflect.get(gl, name) as (...options: unknown[]) => unknown;
+      const watched = function (this: WebGL2RenderingContext, ...options: unknown[]) {
+        tell(options);
+        return original.apply(this, options);
+      };
+      Object.assign(gl, { [name]: watched });
+    };
+    watch('createFramebuffer', () => lamps.alive++);
+    watch('deleteFramebuffer', () => lamps.alive--);
+    watch('texStorage2D', ([, , format, width, height]) => {
+      if (format === WebGL2RenderingContext.RGBA8) lamps.size = [Number(width), Number(height)];
+    });
+  });
+const lampsOf = (page: Page) =>
+  page.evaluate(() => {
+    const canvas = document.querySelector<HTMLCanvasElement>('canvas[data-painter]');
+    const { lamps } = window as unknown as { lamps: { alive: number; size: number[] } };
+    const gl = canvas?.dataset['painter'] === 'swift' ? canvas.getContext('webgl2') : null;
+    const fits = [canvas?.width, canvas?.height].every(
+      (side, index) => Math.ceil((side ?? 0) / 4) === lamps.size[index],
+    );
+    return { alive: lamps.alive, fits, error: gl?.getError() ?? 0 };
+  });
+
+test('the lights fit after the window changes and the graphics card comes back, and go in the end', async ({
+  page,
+  browserName,
+}) => {
+  await watchLamps(page);
+  await openNight(page);
+  await needCard(page);
+  const size = page.viewportSize() ?? { width: 1280, height: 720 };
+  const before = await look(page);
+  const good = { alive: 1, fits: true, error: 0 };
+  expect(await lampsOf(page)).toEqual(good);
+
+  await page.setViewportSize({ width: 901, height: 603 });
+  await look(page);
+  expect(await lampsOf(page)).toEqual(good);
+  if (browserName === 'chromium') {
+    // A window that is moved to a sharper screen.
+    const session = await page.context().newCDPSession(page);
+    await session.send('Emulation.setDeviceMetricsOverride', {
+      ...{ width: 901, height: 603, deviceScaleFactor: 2, mobile: false },
+    });
+    await expect.poll(() => page.evaluate(() => window.devicePixelRatio)).toBe(2);
+    await look(page);
+    expect(await lampsOf(page)).toEqual(good);
+    await session.send('Emulation.clearDeviceMetricsOverride');
+    await session.detach();
+  }
+  await page.setViewportSize(size);
+  expect(await difference(page, before, await look(page))).toBeLessThan(0.1);
+  expect(await lampsOf(page)).toEqual(good);
+
+  const card = await painter(page).evaluateHandle((canvas: HTMLCanvasElement) =>
+    canvas.getContext('webgl2')?.getExtension('WEBGL_lose_context'),
+  );
+  await card.evaluate((extension) => extension?.loseContext());
+  await expect(painter(page)).toHaveAttribute('data-painter', 'plain');
+  await look(page);
+  await card.evaluate((extension) => extension?.restoreContext());
+  await expect(painter(page)).toHaveAttribute('data-painter', 'swift');
+  expect(await difference(page, before, await look(page))).toBeLessThan(0.1);
+  // The one from before was lost together with the card. Nobody has to give it back.
+  expect(await lampsOf(page)).toEqual({ ...good, alive: 2 });
+
+  await button(page, 'Settings').click();
+  await page.getByRole('checkbox', { name: 'Simple view' }).check();
+  await expect(painter(page)).toHaveAttribute('data-painter', 'plain');
+  expect((await lampsOf(page)).alive).toBe(1);
 });
 
 /** A dry land without any animals, where everything stays as it is. */
@@ -1389,6 +1557,38 @@ test('the minimap shows where one is, and leads elsewhere', async ({ page }) => 
   await expect(minimap).toBeHidden();
   await button(page, 'Minimap').click();
   await expect(minimap).toBeVisible();
+});
+
+test('the minimap is never black when it comes back', async ({ page }) => {
+  await openKnown(page);
+  const minimap = page.getByRole('img', { name: 'Minimap' });
+  for (const [away, back] of [
+    ['Cinema mode', 'Show the controls'],
+    ['Minimap', 'Minimap'],
+  ] as const) {
+    await button(page, away).click();
+    await expect(minimap).toBeHidden();
+    // Looks at it as soon as it is on the page, before the browser shows it.
+    const first = page.evaluate(
+      () =>
+        new Promise<number[]>((resolve) => {
+          const observer = new MutationObserver(() => {
+            const canvas = document.querySelector<HTMLCanvasElement>(
+              '[aria-label="Minimap"] canvas',
+            );
+            if (!canvas) return;
+            observer.disconnect();
+            const { width, height } = canvas;
+            const pixel = canvas.getContext('2d')?.getImageData(width >> 1, height >> 1, 1, 1);
+            resolve([...(pixel?.data.slice(0, 3) ?? [])]);
+          });
+          observer.observe(document.body, { childList: true, subtree: true });
+        }),
+    );
+    await page.mouse.move(600, 400);
+    await button(page, back).click();
+    expect((await first).reduce((sum, channel) => sum + channel, 0)).toBeGreaterThan(100);
+  }
 });
 
 test('a world starts paused for those who prefer less motion', async ({ page }) => {

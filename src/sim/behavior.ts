@@ -10,7 +10,7 @@ import { distanceBetween, findWay, lookAround, type Place } from './paths.ts';
 import { visitNear } from './presence.ts';
 import { Draw, draw } from './random.ts';
 import { escape, isCarried, takeShelter } from './refuge.ts';
-import { HUNTERS, TRAITS, onlyHunts, preyOf, type Species } from './species.ts';
+import { HUNTERS, TRAITS, isHunter, onlyHunts, preyOf, type Species } from './species.ts';
 import { NO_WATER, Terrain, visitAround } from './terrain.ts';
 import { plantTree, sow } from './woods.ts';
 import { addAnimal, removeAnimal, type Activity, type Animal, type World } from './world.ts';
@@ -476,7 +476,8 @@ function roomFor({ capacity, animals, counts }: World, species: Species): number
 function court(world: World, key: number, animal: Animal): boolean {
   if (!canBreed(world, animal) || roomFor(world, animal.species) === 0) return false;
   const { sight, crowd, lives, flock } = TRAITS[animal.species];
-  const reach = lives === 'air' ? CALL_REACH : sight;
+  const calls = isHunter(animal.species) ? world.call : 0;
+  const reach = lives === 'air' ? CALL_REACH + calls : Math.max(sight, calls);
   let neighbors = 0;
   visitNear(world, animal.species, animal.at, crowd.reach, () => {
     neighbors++;

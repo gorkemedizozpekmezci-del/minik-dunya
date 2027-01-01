@@ -1,4 +1,4 @@
-import { useEffect, useRef, type PointerEvent } from 'react';
+import { useLayoutEffect, useRef, type PointerEvent } from 'react';
 import { useI18n } from '../i18n/useI18n.ts';
 import type { Stage } from '../view/stage.ts';
 import { PANEL } from './controls.tsx';
@@ -8,7 +8,8 @@ export function Minimap({ stage, className }: { stage: Stage | null; className: 
   const { t } = useI18n();
   const canvas = useRef<HTMLCanvasElement>(null);
   const frame = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  // Before the browser shows it. An empty canvas would be black for a moment.
+  useLayoutEffect(() => {
     if (!stage || !canvas.current || !frame.current) return;
     stage.setOverview({ canvas: canvas.current, frame: frame.current });
     return () => {

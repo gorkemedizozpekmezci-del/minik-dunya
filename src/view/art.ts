@@ -42,7 +42,7 @@ const LIGHT_FROM = [-0.5, -0.68, 0.54] as const;
 
 /**
  * Puts round parts onto a sketch, the later ones in front. `tones` are letters from light to dark,
- * and `rough` is how uneven the surface looks.
+ * and `rough` is how uneven the surface looks. With `dull`, less of it is light.
  */
 export function shadeBlobs(
   sketch: Sketch,
@@ -50,6 +50,7 @@ export function shadeBlobs(
   tones: string,
   rough: number,
   seed: number,
+  dull = 0,
 ): void {
   for (const [cx, cy, rx, ry] of blobs) {
     for (let y = Math.floor(cy - ry); y <= cy + ry; y++) {
@@ -60,7 +61,7 @@ export function shadeBlobs(
         if (reach > 1 - grain(x, y, seed + 5) * rough * 0.5) continue;
         const front = Math.sqrt(1 - reach);
         const light = dx * LIGHT_FROM[0] + dy * LIGHT_FROM[1] + front * LIGHT_FROM[2];
-        const tone = (1.02 - light) * 0.74 + (grain(x, y, seed) - 0.5) * rough;
+        const tone = (1.02 - light) * 0.74 + dull + (grain(x, y, seed) - 0.5) * rough;
         const index = Math.min(tones.length - 1, Math.max(0, Math.floor(tone * tones.length)));
         sketch.set(x, y, tones[index] ?? EMPTY);
       }
@@ -81,14 +82,5 @@ export function shiftPart(
       if (moved !== EMPTY) return moved;
       return inside(x, y) ? EMPTY : letter;
     }).join(''),
-  );
-}
-
-/** Exchanges two letters from some row on. */
-export function swapLetters(drawing: Drawing, from: number, [a, b]: readonly [string, string]) {
-  return drawing.map((row, y) =>
-    y < from
-      ? row
-      : Array.from(row, (letter) => (letter === a ? b : letter === b ? a : letter)).join(''),
   );
 }

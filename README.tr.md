@@ -16,7 +16,7 @@ haritayı değiştirip ne olacağına bakarsın.
   balık tutar, kurbağalar sazlıklarda yaşar. Bir kuş veya balık sürüsü tek canlı sayılır.
 - **Aileler.** Yavrular kürk rengini, desenini ve boyunu anne babasından alır. Bu yalnızca görünüştür. Kartta
   hayvanın kaçıncı kuşak olduğu ve kaç yavrusu olduğu yazar.
-- **Altı hazır dünya:** göl kıyısı, orman, adalar, geniş bir vadi, büyük bir yaban ve hayvanların zamanla
+- **Altı geniş hazır dünya:** göl kıyısı, orman, adalar, geniş bir vadi, büyük bir yaban ve hayvanların zamanla
   geldiği boş bir arazi.
 - **Fırçalar:** göl, orman, çalı, kumsal ve kaya çizer, hayvan bırakır veya kaldırırsın. Geri alabilirsin.
 - **Mevsimler, gece ve gündüz.** İlkbaharda ot gürleşir, sonbaharda yapraklar dökülür, kışın kar yağar ve
@@ -33,20 +33,24 @@ haritayı değiştirip ne olacağına bakarsın.
 - **Dünya günlüğü:** doğumlar, kayıplar, yangınlar, afetler ve gelenler. Bir kayda tıklarsan harita oraya gider.
 - **Nüfus grafiği:** kara, hava ve su için, ilk günden bugüne. Yanında yedi doğa ayarı.
 - **Mini harita:** bütün hayvanlar, yangınlar ve afetler bir arada. Tıkladığın yere gidersin.
-- **Ayrıntılı bir doğa:** altı ağaç türü, güneşle dönen gölgeler, kıyı köpüğü, karda ve kumda ayak izleri,
-  kelebekler, düşen yapraklar ve ateş böcekleri. Az hareket istersen bunlar durur.
+- **Işık:** gün doğarken ve batarken altın rengi, gece koyu mavi. Ateş çevresindeki zemini, ağaçları ve
+  hayvanları aydınlatır; yaz gecelerinde ateş böcekleri parlar. Işıklar yumuşakça gelir ve gider, titremez.
+- **Ayrıntılı bir doğa:** altı ağaç türü, güneşle dönen gölgeler, kıyıdan uzaklaştıkça koyulaşan su, karda ve
+  kumda ayak izleri, kelebekler ve düşen yapraklar. Az hareket istersen bunlar durur.
 - **WebGL2 ile hızlı çizim.** Çalışmadığı cihazlar için Sade görünüm var; orada gölgeler dönmez, ağaçlar
-  sallanmaz. Ekran kartı devre dışı kalırsa harita kendiliğinden ona geçer.
+  sallanmaz, ateşin çevresinde gerçek ışık yerine bir parıltı olur. Ekran kartı devre dışı kalırsa harita kendiliğinden ona geçer.
 - **Dünyaların kaydedilir:** sen oynarken kendiliğinden. Dosyaya indirebilir, bağlantıyla paylaşabilirsin.
 - **Türkçe ve İngilizce;** bilgisayarda ve telefonda, fareyle, dokunarak veya klavyeyle.
 
-| Kış                                                           | Sonbahar                                                                                  |
-| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| ![Çayırda kar, gölde buz, yapraksız ağaçlar](docs/winter.png) | ![Göl kıyısında sarı ve kızıl ağaçlar, geyikler, domuzlar ve bir baykuş](docs/autumn.png) |
+| Kış                                                           | Sonbahar                                                                                       |
+| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| ![Çayırda kar, gölde buz, yapraksız ağaçlar](docs/winter.png) | ![Akşam güneşinde sarı ve kızıl ağaçlar, göl kıyısında geyikler ve bir domuz](docs/autumn.png) |
 
-Bu ikisi sinema modunda çekilmiş fotoğraf.
+![Yaz gecesinde ateş böcekleri, uyuyan hayvanlar ve ava çıkmış üç kurt](docs/night.png)
 
-![Kuraklıkta göle doğru ilerleyen orman yangını; yanda dünya günlüğü](docs/fire-tr.png)
+Bu üçü sinema modunda çekilmiş fotoğraf.
+
+![Gece göl kıyısında çevresini aydınlatan orman yangını; yanda dünya günlüğü](docs/fire-tr.png)
 
 | Türler nasıl değişti, doğa ayarları                                     | Telefonda                                                                                |
 | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
@@ -86,9 +90,11 @@ Bağlantıdaki dünya, adresin `#` işaretinden sonraki bölümündedir; tarayı
 - Bir afeti geri almak araziyi düzeltir, o arada ölen hayvanları geri getirmez.
 - Bu, basitleştirilmiş bir modeldir. Gerçek doğayı tahmin etmez. Oyunda bir gün iki dakika, bir yıl 16
   dakika sürer.
-- Bir tür yok olabilir. Bol afetli, birer saatlik 84 dünyanın otomatik denetiminde sonunda bütün türler
-  vardı, çünkü tükenen tür yeniden gelebilir. Gelişler kapalıyken 84 dünyanın 3'ünde bir tür yok oldu. Sincap ağaç ister, bu yüzden boş araziye kendiliğinden gelmez.
-- Bir dünyada en fazla 600 hayvan yaşar; geniş haritada 800, dev haritada 1.200.
+- Bir tür yok olabilir. Birer saatlik 84 dünyanın otomatik denetiminde sonunda bütün türler vardı, çünkü
+  tükenen tür yeniden gelebilir. Gelişler kapalıyken 84 dünyanın 4'ünde bir tür yok oldu. Sincap ağaç ister, bu
+  yüzden boş araziye kendiliğinden gelmez.
+- Bir dünyada en fazla 600, en büyük üç haritada 900 hayvan yaşar. Eski sürümlerden kalan dünyalar kendi boyutunu
+  ve sınırını korur.
 - Tarayıcının verilerini silersen dünyaların da gider. Safari gibi bazı tarayıcılar, bir sayfaya uzun süre
   girmediğinde verilerini kendisi silebilir. Sevdiğin dünyaları dosyaya indir.
 - Testler Chrome, Edge, Firefox ve Safari'nin motoru olan WebKit'te çalışır. Uygulama gerçek telefonlarda,

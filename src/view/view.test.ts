@@ -1,6 +1,7 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { emptyView } from '../live/frame.ts';
+import { Terrain } from '../sim/index.ts';
 import {
   CELL,
   MAX_ZOOM,
@@ -11,10 +12,10 @@ import {
   toMap,
   zoomAt,
 } from './camera.ts';
-import { placeAnimal, type Motion } from './motion.ts';
+import { newMotion, placeAnimal, shareOf, type Motion } from './motion.ts';
 import { cellsBetween, neighborCell, outline } from './brush.ts';
-import { STRIP } from './scenery.ts';
-import { DRAWINGS } from './sprites.ts';
+import { REACH, STRIP, Scenery } from './scenery.ts';
+import { listDrawings } from './sprites.ts';
 
 const map = { width: 96, height: 60 };
 const anyScreen = fc.record({
@@ -77,7 +78,7 @@ describe('an animal on the way', () => {
       { ...emptyView(), id: 3, from: 10, at: 107, since: 5, until: 10, ...changes },
       time,
       map.width,
-      { x: 0, y: 0, moving: false, progress: 0 },
+      newMotion(),
     );
 
   it('moves smoothly from one cell to the next', () => {
@@ -93,6 +94,19 @@ describe('an animal on the way', () => {
     expect(place(2)).toMatchObject({ x: place(5).x, progress: 0 });
     expect(place(99)).toMatchObject({ x: place(10).x, progress: 1 });
     expect(place(7, { from: 107 })).toMatchObject({ moving: false, progress: 0 });
+  });
+
+  it('is always somewhere, also in a file that someone has written by hand', () => {
+    // A step that ends when it begins, or even before that.
+    for (const until of [5, 3]) {
+      for (const time of [2, 5, 9]) {
+        const { x, y, progress, moving } = place(time, { until });
+        expect({ x, y }).toEqual({ x: place(10).x, y: place(10).y });
+        expect(progress).toBe(1);
+        expect(moving).toBe(time < until);
+      }
+    }
+    expect([shareOf(1, 4, 4), shareOf(9, 4, 2)]).toEqual([1, 1]);
   });
 
   it('stays inside its cell, wherever it stands in it', () => {
@@ -142,23 +156,57 @@ describe('a brush', () => {
   });
 });
 
+describe('the scenery', () => {
+  it('knows what stands where, and which cells it reaches into', () => {
+    const size = { width: 12, height: 9 };
+    const terrain = new Uint8Array(size.width * size.height);
+    const nothing = new Uint8Array(terrain.length);
+    const at = 5 * size.width + 4;
+    terrain[at] = Terrain.tree;
+    const scenery = new Scenery(size, terrain, nothing, nothing);
+    const hiding = () =>
+      Array.from(terrain, (_, cell) => cell).filter((cell) => scenery.isHiding(cell));
+    const [back, front] = scenery.stripsOf(5);
+    if (!back || !front) throw new Error('There are two strips in a row');
+    // Trees are in front, and bushes behind them.
+    expect([scenery.has(back, 4), scenery.has(front, 4), scenery.has(front, 5)]).toEqual([
+      ...[false, true, false],
+    ]);
+    const around = [-2, -1, 0].flatMap((row) => [-1, 0, 1].map((x) => at + row * size.width + x));
+    expect(hiding()).toEqual(around);
+
+    terrain[at] = Terrain.bush;
+    const changed: number[] = [];
+    scenery.update(at, Terrain.tree, ({ index }) => changed.push(index));
+    expect(changed).toEqual([front.index, back.index]);
+    expect([scenery.has(back, 4), scenery.has(front, 4)]).toEqual([true, false]);
+    expect(hiding()).toEqual(around);
+    terrain[at] = Terrain.meadow;
+    scenery.update(at, Terrain.bush, () => undefined);
+    expect(hiding()).toEqual([]);
+    expect(scenery.stripsOf(5).every((strip) => scenery.isEmpty(strip))).toBe(true);
+  });
+});
+
 describe('the drawings', () => {
   it('of what stands on a cell fit into a strip, and bushes into a cell', () => {
     const sizeOf = (name: string) => {
-      const drawing = DRAWINGS.find((one) => one.name === name)?.drawing ?? [];
+      const drawing = listDrawings().find((one) => one.name === name)?.drawing ?? [];
       return { width: drawing[0]?.length, height: drawing.length };
     };
-    const standing = DRAWINGS.filter(({ name }) => /^(bare )?tree|^bush|^rock|stump/.test(name));
+    const standing = listDrawings().filter(({ name }) =>
+      /^(bare )?tree|^bush|^rock|stump/.test(name),
+    );
     expect(standing.length).toBeGreaterThan(13);
     for (const { name } of standing) {
-      // One more row for the shadow.
-      expect(sizeOf(name).height).toBeLessThan(STRIP);
-      // The plain painter only cleans the cells beside it. The wind and the nudge need some room.
-      expect(sizeOf(name).width).toBeLessThanOrEqual(3 * CELL - 4);
+      expect(sizeOf(name).height).toBeLessThanOrEqual(STRIP);
+      // They are moved by up to two pixels to each side.
+      expect(Math.ceil((sizeOf(name).width ?? 0) / 2) + 2).toBeLessThanOrEqual(REACH);
     }
     // A flame must not get brighter or darker while it moves.
     const lit = (name: string) =>
-      DRAWINGS.find((one) => one.name === name)
+      listDrawings()
+        .find((one) => one.name === name)
         ?.drawing.join('')
         .replaceAll('.', '').length ?? 0;
     expect(Math.abs(lit('flame 0') - lit('flame 1')) / lit('flame 0')).toBeLessThan(0.1);
@@ -168,7 +216,7 @@ describe('the drawings', () => {
     }
   });
 
-  it.each(DRAWINGS)('$name has only colors of its palette, in even rows', (one) => {
+  it.each(listDrawings())('$name has only colors of its palette, in even rows', (one) => {
     const letters = new Set(one.drawing.join('').replaceAll('.', ''));
     for (const letter of letters) expect(Object.keys(one.palette)).toContain(letter);
     expect(new Set(one.drawing.map((row) => row.length)).size).toBe(1);

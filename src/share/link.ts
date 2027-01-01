@@ -31,7 +31,8 @@ import { NEW_SETTINGS, V1 } from './v1.ts';
  * with a digit, because some of them also leave out other characters at the end.
  */
 const START = '#world=';
-const FORMAT = 2;
+/** The one of 2.0.0 was 2. It did not know all sizes and maps, but is read in the same way. */
+const FORMAT = 3;
 const PARTS = 7;
 /** Not even the most colorful map gets this long. */
 const MAX_LENGTH = 24_000;

@@ -1,5 +1,5 @@
 import { CELL } from './camera.ts';
-import { placeAnimal, type Motion } from './motion.ts';
+import { newMotion, placeAnimal } from './motion.ts';
 import type { AnimalView } from '../live/frame.ts';
 import { TRAITS, type Species } from '../sim/index.ts';
 
@@ -27,7 +27,7 @@ export class Tracks {
   private steps: Step[] = [];
   private next = 0;
   private last = -1;
-  private readonly motion: Motion = { x: 0, y: 0, moving: false, progress: 0 };
+  private readonly motion = newMotion();
 
   constructor(private readonly width: number) {}
 

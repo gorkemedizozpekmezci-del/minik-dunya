@@ -137,10 +137,13 @@ export interface WorldSetup {
 }
 
 export interface World {
+  readonly size: WorldSize;
   readonly width: number;
   readonly height: number;
   /** No more animals than this. */
   readonly capacity: number;
+  /** How far hunters hear each other, see `WORLD_SIZES`. */
+  readonly call: number;
   readonly seed: number;
   settings: Settings;
   tick: number;
@@ -242,10 +245,9 @@ export interface Snapshot extends Pick<
 
 export function takeSnapshot(world: World): Snapshot {
   const { seed, settings, tick, nextId, weather, weatherEnds, blaze, disaster } = world;
-  const sizes = Object.keys(WORLD_SIZES) as WorldSize[];
   return {
     seed,
-    size: sizes.find((size) => WORLD_SIZES[size].width === world.width) ?? 'medium',
+    size: world.size,
     settings,
     tick,
     terrain: world.terrain.slice(),
@@ -274,14 +276,16 @@ export function takeSnapshot(world: World): Snapshot {
 /** Goes on from a snapshot, exactly as the world would have gone on itself. */
 export function restoreWorld(snapshot: Snapshot): World {
   const { size, blaze, disaster, ...rest } = snapshot;
-  const { width, height, capacity } = WORLD_SIZES[size];
+  const { width, height, capacity, call } = WORLD_SIZES[size];
   const animals = snapshot.animals.map((animal) => ({ ...animal }));
   const terrain = snapshot.terrain.slice();
   const world: World = {
     ...rest,
+    size,
     width,
     height,
     capacity,
+    call,
     terrain,
     plants: snapshot.plants.slice(),
     dug: snapshot.dug.slice(),

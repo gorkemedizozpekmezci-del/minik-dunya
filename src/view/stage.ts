@@ -33,6 +33,7 @@ import {
 import { cellsBetween, neighborCell } from './brush.ts';
 import { CELL, MAX_ZOOM, limitCamera, minZoom, nextZoom, snapZoom, zoomAt } from './camera.ts';
 import { Renderer } from './renderer.ts';
+import { prepareSprites } from './sprites.ts';
 import type { Surroundings } from './surroundings.ts';
 
 export type Ending = Cause | 'caught';
@@ -218,9 +219,24 @@ export class Stage {
     this.chronicle = new Chronicle(chronicle);
     this.history = history;
     this.state = { ...INITIAL_STATE, settings: world.settings, history };
+    // The world and the drawings get ready at the same time.
+    let early: FromWorker[] | undefined = [];
     this.worker.onmessage = ({ data }: MessageEvent<FromWorker>) => {
-      this.receive(data);
+      if (early) early.push(data);
+      else this.receive(data);
     };
+    prepareSprites().then(
+      () => {
+        if (this.end.signal.aborted) return;
+        const first = early ?? [];
+        early = undefined;
+        for (const data of first) this.receive(data);
+      },
+      () => {
+        this.update({ status: 'failed' });
+        this.answer(null);
+      },
+    );
     this.worker.onerror = () => {
       this.update({ status: 'failed' });
       this.answer(null);
@@ -281,6 +297,10 @@ export class Stage {
     this.overview = overview && context ? { context, frame: overview.frame } : undefined;
     this.moved = true;
     this.stale = true;
+    if (!this.overview || !this.renderer) return;
+    // At once: until the next image, it would be black.
+    this.renderer.drawMiniature(this.overview.context);
+    this.frameOverview(this.renderer);
   }
 
   /** Moves the camera to a point of the map. Both numbers go from 0 to 1. */

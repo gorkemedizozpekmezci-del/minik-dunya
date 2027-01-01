@@ -1,5 +1,6 @@
 import type { Wind } from '../live/frame.ts';
 import type { DisasterKind, Weather } from '../sim/index.ts';
+import { ambientOf, type Tone } from './lights.ts';
 import type { Box, Painter } from './painter.ts';
 
 /** Seconds until a weather has come or gone. */
@@ -11,8 +12,6 @@ const FLAKE_DRIFT = 28;
 const GUST_SPEED = 330;
 /** How far a drop of rain is moved to the side while it falls, for each strength of the wind. */
 const SLANT = 0.16;
-/** How dark the night is. Everyone can still be seen. */
-const DARKNESS = 0.5;
 
 const FALLING = ['rain', 'snow', 'drought'] as const;
 
@@ -21,11 +20,13 @@ export interface SkyState {
   wind: Wind;
   /** From 0 for the day to 1 for the night. */
   dark: number;
+  /** How golden the light of a low sun is, from 0 to 1. */
+  gold: number;
   disaster?: DisasterKind | undefined;
 }
 
 /**
- * Draws the weather and the night over the map. Nothing here flashes: the light changes slowly, and
+ * Knows the light of the day, and draws the weather over the map. Nothing here flashes: the light changes slowly, and
  * rain and snow fall evenly.
  */
 export class Sky {
@@ -33,8 +34,9 @@ export class Sky {
   private readonly amounts = { rain: 0, snow: 0, drought: 0 };
   /** How much there is of a storm and of a blizzard, on top of their rain and snow. */
   private readonly worse = { storm: 0, blizzard: 0 };
-  /** How dark it is, from 0 to 1. */
+  /** How dark and how golden it is, from 0 to 1. */
   dark = 0;
+  private gold = 0;
   /** The part of the wind that blows to the right, in strengths. It changes slowly. */
   side = 0;
   /** How strong it is in any direction. */
@@ -43,7 +45,7 @@ export class Sky {
   private carried = 0;
 
   /** Moves on by some seconds, and says whether anything has changed. */
-  fade({ weather, wind, dark, disaster }: SkyState, seconds: number): boolean {
+  fade({ weather, wind, dark, gold, disaster }: SkyState, seconds: number): boolean {
     const step = seconds / FADE;
     const towards = (value: number, goal: number) =>
       goal > value ? Math.min(goal, value + step) : Math.max(goal, value - step);
@@ -58,9 +60,14 @@ export class Sky {
       if (next !== this.worse[kind]) changed = true;
       this.worse[kind] = next;
     }
-    const next = towards(this.dark, dark);
-    if (next !== this.dark) changed = true;
-    this.dark = next;
+    for (const [kind, goal] of [
+      ['dark', dark],
+      ['gold', gold],
+    ] as const) {
+      const next = towards(this[kind], goal);
+      if (next !== this[kind]) changed = true;
+      this[kind] = next;
+    }
     this.side = towards(this.side, Math.cos((wind.direction * Math.PI) / 4) * wind.strength);
     this.force = towards(this.force, wind.strength);
     if (Number.isFinite(seconds)) this.carried += this.side * FLAKE_DRIFT * seconds;
@@ -76,15 +83,9 @@ export class Sky {
     return Math.max(this.amounts.rain, this.amounts.snow, this.worse.storm);
   }
 
-  /** The colors of the time of the day. */
-  drawNight(painter: Painter, width: number, height: number): void {
-    const { dark } = this;
-    if (dark === 0) return;
-    const all: Box = [0, 0, width, height];
-    // Warm in the evening and in the morning.
-    const glow = dark * (1 - dark) * 0.5;
-    if (glow > 0.005) painter.cover('#d9773a', glow, [all]);
-    painter.cover('#0c1a40', DARKNESS * dark, [all]);
+  /** The light of the time of the day. */
+  get ambient(): Tone {
+    return ambientOf(this.dark, this.gold, this.clouds);
   }
 
   /** `beat` is the time in seconds, which stands still in a pause. */

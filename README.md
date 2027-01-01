@@ -17,7 +17,7 @@ _Minik Dünya_ is Turkish for "tiny world".
   catch fish, and frogs live where there are reeds. A flock of birds or a shoal of fish counts as one animal.
 - **Families.** The young take the color, the marks and the size of their fur from both parents. That is only how
   they look. A card shows the generation of an animal, and how many young it has had.
-- **Six worlds to start with:** a lakeside, a forest, islands, a wide valley, a great wilderness, and an empty
+- **Six wide worlds to start with:** a lakeside, a forest, islands, a wide valley, a great wilderness, and an empty
   land where animals arrive over time.
 - **Brushes** for lakes, woods, bushes, beaches and rocks, and for adding animals or taking them away, with an
   undo.
@@ -36,20 +36,25 @@ _Minik Dünya_ is Turkish for "tiny world".
 - **A world log** of births, losses, fires, disasters and arrivals. Click an entry, and the map goes there.
 - **A population chart** for land, air and water, from the first day until now, and seven settings of nature.
 - **A minimap** with all animals, fires and disasters. Click it to go there.
-- **A land with many details:** six kinds of trees, shadows that follow the sun, foam along the shore, footprints
-  in snow and sand, butterflies, falling leaves and fireflies. All of them are still if you prefer less motion.
+- **Light:** golden when the sun rises and sets, and deep blue at night. A fire lights up the ground, the trees
+  and the animals around it, and fireflies glow in summer nights. Lights come and go softly and never flicker.
+- **A land with many details:** six kinds of trees, shadows that follow the sun, water that gets darker away from
+  the shore, footprints in snow and sand, butterflies and falling leaves. All of them are still if you prefer less
+  motion.
 - **Fast drawing with WebGL2**, and a simple view for devices where that does not work, without swaying trees
-  and moving shadows. The map switches by itself if the graphics card is lost.
+  and moving shadows, and with a glow around fires instead of real light. The map switches by itself if the graphics card is lost.
 - **Your worlds are saved** while you play, and can be downloaded as files or shared as links.
 - **Turkish and English,** on computers and phones, with the mouse, by touch or with the keyboard.
 
-| Winter                                                                        | Autumn                                                                          |
-| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| ![Snow on the meadow, ice on the lake, trees without leaves](docs/winter.png) | ![Yellow and red trees by a lake, with deer, boars and an owl](docs/autumn.png) |
+| Winter                                                                        | Autumn                                                                                        |
+| ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| ![Snow on the meadow, ice on the lake, trees without leaves](docs/winter.png) | ![Yellow and red trees in the evening sun, with deer and a boar at the lake](docs/autumn.png) |
 
-These two are photos from the cinema mode.
+![Fireflies in a summer night, sleeping animals, and three wolves on the hunt](docs/night.png)
 
-![A forest fire in a drought, on its way to a lake, with the world log](docs/fire-en.png)
+These three are photos from the cinema mode.
+
+![A forest fire at night that lights up the shore of a lake, with the world log](docs/fire-en.png)
 
 | How the species have changed, and the settings                                           | On a phone                                                                                         |
 | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
@@ -89,9 +94,11 @@ your browser. A link holds its world in the part after `#`, which browsers do no
 - An undo of a disaster brings back the land, but not the animals that died in the meantime.
 - This is a simplified model. It does not predict real nature. In the game, a day takes two
   minutes and a year takes 16.
-- A species can die out. In an automated check of 84 worlds with many disasters, all species were there after an
-  hour, because animals of a lost species can arrive again. Without arrivals, 3 of 84 worlds had lost one. Squirrels need trees, so none come to the empty land by themselves.
-- A world has room for 600 animals, a wide one for 800 and a giant one for 1,200.
+- A species can die out. In an automated check of 84 worlds, all species were there after an hour, because animals of a
+  lost species can arrive again. Without arrivals, 4 of 84 worlds had lost one. Squirrels need trees, so none come
+  to the empty land by themselves.
+- A world has room for 600 animals, and the three largest for 900. Worlds from older versions keep their size and
+  their own limits.
 - If you delete the data of your browser, your worlds are gone. Some browsers, such as Safari, may also delete
   it when you have not visited a page for some time. Download the worlds that matter to you.
 - The tests run in Chrome, Edge, Firefox and WebKit, the engine of Safari. The app has not been tested on real

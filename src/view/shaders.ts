@@ -61,11 +61,20 @@ vec3 look(ivec2 at) {
       }
     }
   }
-  if (ink == ${WATER}u) {
+  if (ink >= ${WATER}u && ink < ${FOAM}u) {
     ivec2 cell = at / ${CELL};
     ivec2 inside = at % ${CELL};
     bool wave = (cell.x * 7 + cell.y * 13 + step23) % ${RIPPLE_STEPS} < 2;
     if (wave && inside.y == 7 && inside.x >= 4 && inside.x < 11) return ripple;
+    if (beat >= 0.0 && taps == 1) {
+      // The sun on the water: short lines that come and go slowly.
+      int lot = (cell.x * 5471 + cell.y * 8837) & 1023;
+      ivec2 spot = inside - ivec2(2 + lot % 9, 2 + lot / 9 % 12);
+      if (spot.y == 0 && spot.x >= 0 && spot.x < 3) {
+        float shine = sin(beat * 0.7 + float(lot) * 0.37);
+        return mix(inks[ink], ripple, clamp(shine - 0.4, 0.0, 0.5));
+      }
+    }
   }
   return inks[ink];
 }
@@ -240,4 +249,56 @@ void main() {
   if (mirrored == 1) from.x = part.z - 1 - from.x;
   if (texelFetch(atlas, part.xy + from, 0).a < 0.5) discard;
   color = vec4(vec3(0.05, 0.1, 0.13) * strength, strength);
+}`;
+
+/** Lights on the small picture of all lights. \`lamp\` is where one is, and how far it reaches. */
+export const LAMP_VERTEX = `${HEAD}
+layout(location = 0) in vec3 lamp;
+layout(location = 1) in vec4 ink;
+uniform vec2 screen;
+out vec2 away;
+flat out vec3 tint;
+
+void main() {
+  away = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0;
+  gl_Position = vec4(((lamp.xy + away * lamp.z) / screen * 2.0 - 1.0) * vec2(1, -1), 0, 1);
+  tint = ink.rgb;
+}`;
+
+export const LAMP_FRAGMENT = `${HEAD}
+in vec2 away;
+flat in vec3 tint;
+out vec4 color;
+
+void main() {
+  float near = max(0.0, 1.0 - dot(away, away));
+  color = vec4(tint * near * near, 1);
+}`;
+
+/** In full light, everything is a bit brighter and warmer than by day. */
+const FULL = 'vec3(1.3, 1.13, 0.92)';
+const STEPS = 14;
+
+/** What the picture is multiplied with, divided by 2, so that it can also get brighter. */
+export const LIGHT_FRAGMENT = `${HEAD}
+uniform sampler2D lamps;
+uniform vec3 ambient;
+/** Whether there are any lights at all. */
+uniform bool lit;
+uniform vec2 corner;
+uniform float zoom;
+uniform vec2 screen;
+out vec4 color;
+
+void main() {
+  vec3 light = ambient;
+  if (lit) {
+    vec2 at = vec2(gl_FragCoord.x, screen.y - gl_FragCoord.y);
+    // The same for a whole pixel of the art, and in steps, like everything else.
+    if (zoom >= 1.0) at = (floor((at - corner) / zoom) + 0.5) * zoom + corner;
+    vec3 shine = texture(lamps, vec2(at.x, screen.y - at.y) / screen).rgb;
+    shine = floor(shine * ${STEPS}.0 + 0.5) / ${STEPS}.0;
+    light += shine * max(${FULL} - ambient, 0.0);
+  }
+  color = vec4(light / 2.0, 1);
 }`;
