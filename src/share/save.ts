@@ -54,7 +54,10 @@ export interface Save extends Progress {
 }
 
 const FORMAT = 'minik-dunya';
-const VERSION = 2;
+/** Version 2.1 has more sizes of worlds. Without a number of its own, 2.0.0 would call them broken. */
+const VERSION = 3;
+/** The format of 2.0.0. All else in it is the same. */
+const BEFORE = 2;
 /** The oldest names are forgotten when there are more. */
 export const MAX_NAMES = 500;
 /** Characters of a file. Real ones have less than half as many. */
@@ -177,7 +180,7 @@ const headerSchema = z.looseObject({
 
 const saveSchema = z.strictObject({
   format: z.literal(FORMAT),
-  version: z.literal(VERSION),
+  version: z.literal([BEFORE, VERSION]),
   // Older worlds have been upgraded by now.
   engine: z.literal(ENGINE_VERSION),
   name: name(MAX_WORLD_NAME),

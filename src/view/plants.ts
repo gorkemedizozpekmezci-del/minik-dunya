@@ -1,86 +1,153 @@
 import { Sketch, grain, shadeBlobs, type Blob, type Drawing, type Palette } from './art.ts';
 
 /**
- * Trees, bushes and rocks. Leaves have five tones from `j`, the lightest, to `v`. Trunks have `t` and
- * `u`, and birches also `c` and `b` for their bark.
+ * Trees, bushes and rocks. Leaves have six tones from `i`, where the sun warms them, to `v`, which is
+ * in a cold shade. Trunks have `t`, `u` and `w`, and birches also `c` and `b` for their bark.
  */
-const TONES = 'jhgsv';
-const WOOD: Palette = { t: '#7a5535', u: '#5b3d27', c: '#e9e4d8', b: '#b3aa9c' };
+const TONES = 'ijhgsv';
+const WOOD: Palette = { t: '#96693f', u: '#6b4731', w: '#49312b', c: '#ece7da', b: '#b1a8a0' };
 
 export const LEAVES: Palette = {
   ...WOOD,
-  j: '#9ccb74',
-  h: '#74b05f',
-  g: '#4f9350',
-  s: '#357544',
-  v: '#265a39',
+  i: '#bdd977',
+  j: '#94c360',
+  h: '#6aa854',
+  g: '#47884d',
+  s: '#2f6b4a',
+  v: '#224f45',
 };
 export const GOLDEN: Palette = {
   ...WOOD,
-  j: '#f6da78',
-  h: '#e9bd4f',
-  g: '#d39a35',
-  s: '#ad742a',
-  v: '#855623',
+  i: '#fce998',
+  j: '#f4d066',
+  h: '#e3ac43',
+  g: '#c68435',
+  s: '#9a5e34',
+  v: '#704434',
 };
 export const RED: Palette = {
   ...WOOD,
-  j: '#f2a263',
-  h: '#df7c43',
-  g: '#c65f35',
-  s: '#9c452c',
-  v: '#753223',
+  i: '#f8bd76',
+  j: '#ec934f',
+  h: '#d66c3d',
+  g: '#b64d36',
+  s: '#8a3835',
+  v: '#642c35',
 };
 /** Birches are lighter, and only turn golden. */
 export const BIRCH_LEAVES: Palette = {
   ...WOOD,
-  j: '#bcdc82',
-  h: '#96c468',
-  g: '#6fa957',
-  s: '#4f8b4b',
-  v: '#3a6f40',
+  i: '#d8e990',
+  j: '#b3d675',
+  h: '#8bbb60',
+  g: '#659c56',
+  s: '#477d53',
+  v: '#34624d',
 };
 export const NEEDLES: Palette = {
   ...WOOD,
-  j: '#6fa877',
-  h: '#4a8a60',
-  g: '#34704f',
-  s: '#24553d',
-  v: '#1a4131',
+  i: '#93bd7b',
+  j: '#67a06b',
+  h: '#45805c',
+  g: '#306653',
+  s: '#224e49',
+  v: '#193a3e',
 };
 export const PINE_NEEDLES: Palette = {
   ...WOOD,
-  t: '#a86a42',
-  u: '#7d4a30',
-  j: '#8db56a',
-  h: '#649857',
-  g: '#467c4a',
-  s: '#30613e',
-  v: '#234a32',
+  t: '#b57548',
+  u: '#854f35',
+  w: '#5b372f',
+  i: '#b1ca75',
+  j: '#86ad5f',
+  h: '#5e9053',
+  g: '#41744d',
+  s: '#2d5948',
+  v: '#214341',
 };
 export const STONE: Palette = {
-  j: '#dcd9d0',
-  h: '#c3c0b6',
-  g: '#a5a298',
-  s: '#827f77',
-  v: '#63605a',
+  i: '#ece8dc',
+  j: '#d5d1c6',
+  h: '#b9b6ae',
+  g: '#98979a',
+  s: '#757783',
+  v: '#575b69',
   m: '#7f9a5c',
 };
 
+/** Light from the left, and its roots on both sides. */
 function trunk(sketch: Sketch, x: number, top: number, bottom: number, width: number): void {
   for (let y = top; y <= bottom; y++) {
-    // Wider at the roots.
     const more = y === bottom ? 1 : 0;
     for (let at = x - more; at < x + width + more; at++) {
-      sketch.set(at, y, at < x + width / 2 ? 't' : 'u');
+      const share = (at - x + 0.5) / width;
+      const tone = width > 2 && grain(at, y >> 1, 3) < 0.22 ? 1 : 0;
+      sketch.set(at, y, 'tuw'[Math.min(2, (share < 0.45 ? 0 : share < 0.8 ? 1 : 2) + tone)] ?? 'u');
     }
   }
 }
 
 function birchTrunk(sketch: Sketch, x: number, top: number, bottom: number): void {
   for (let y = top; y <= bottom; y++) {
-    sketch.set(x, y, y % 4 === 1 ? 'u' : 'c');
-    sketch.set(x + 1, y, y % 4 === 3 ? 'u' : 'b');
+    sketch.set(x, y, y % 5 === 1 ? 'w' : 'c');
+    sketch.set(x + 1, y, y % 5 === 3 ? 'w' : 'b');
+  }
+}
+
+/** Leaves grow in clumps of about this size. */
+const [CLUMP_WIDTH, CLUMP_HEIGHT] = [4.6, 3.6] as const;
+
+/** How far a pixel is from the middle of its clump, in parts of a clump. */
+function clumpAt(x: number, y: number, seed: number): readonly [number, number] {
+  const row = Math.floor(y / CLUMP_HEIGHT);
+  let nearest: readonly [number, number] = [0, 0];
+  let least = Infinity;
+  for (let line = row - 1; line <= row + 1; line++) {
+    const column = Math.floor(x / CLUMP_WIDTH);
+    for (let place = column - 1; place <= column + 1; place++) {
+      const middleX = (place + 0.2 + grain(place, line, seed) * 0.6) * CLUMP_WIDTH;
+      const middleY = (line + 0.2 + grain(place, line, seed + 1) * 0.6) * CLUMP_HEIGHT;
+      const away = [(x + 0.5 - middleX) / CLUMP_WIDTH, (y + 0.5 - middleY) / CLUMP_HEIGHT] as const;
+      const distance = Math.hypot(...away);
+      if (distance < least) [least, nearest] = [distance, away];
+    }
+  }
+  return nearest;
+}
+
+/**
+ * Puts round crowns onto a sketch, the later ones in front. Each of them is round, the whole tree is
+ * round, and so is every clump of leaves: that is what makes it look deep.
+ */
+function canopy(sketch: Sketch, blobs: readonly Blob[], seed: number): void {
+  const edge = (pick: (blob: Blob) => number) => blobs.map(pick);
+  const [left, right] = [
+    Math.min(...edge(([x, , wide]) => x - wide)),
+    Math.max(...edge(([x, , wide]) => x + wide)),
+  ];
+  const [top, bottom] = [
+    Math.min(...edge(([, y, , high]) => y - high)),
+    Math.max(...edge(([, y, , high]) => y + high)),
+  ];
+  for (const [cx, cy, rx, ry] of blobs) {
+    for (let y = Math.floor(cy - ry); y <= cy + ry; y++) {
+      for (let x = Math.floor(cx - rx); x <= cx + rx; x++) {
+        const [dx, dy] = [(x + 0.5 - cx) / rx, (y + 0.5 - cy) / ry];
+        const [leafX, leafY] = clumpAt(x, y, seed);
+        // The clumps stand out at the edge.
+        if (Math.hypot(dx, dy) > 1.04 - Math.hypot(leafX, leafY) * 0.26) continue;
+        const wholeX = ((x + 0.5 - left) / (right - left)) * 2 - 1;
+        const wholeY = ((y + 0.5 - top) / (bottom - top)) * 2 - 1;
+        const shade =
+          0.48 +
+          (dx * 0.16 + dy * 0.24) +
+          (wholeX * 0.13 + wholeY * 0.2) +
+          (leafX * 0.2 + leafY * 0.34) +
+          (grain(x, y, seed + 2) - 0.5) * 0.1;
+        const tone = Math.min(TONES.length - 1, Math.max(0, Math.floor(shade * TONES.length)));
+        sketch.set(x, y, TONES[tone] ?? 'g');
+      }
+    }
   }
 }
 
@@ -93,57 +160,70 @@ function leafy(
 ): Drawing {
   const sketch = new Sketch(width, height);
   wood(sketch);
-  shadeBlobs(sketch, blobs, TONES, 0.38, seed);
+  canopy(sketch, blobs, seed);
   return sketch.toDrawing();
 }
 
 const OAK = leafy(
-  20,
-  22,
+  28,
+  31,
   (sketch) => {
-    trunk(sketch, 9, 14, 21, 3);
+    trunk(sketch, 12, 18, 30, 4);
+    for (const [x, y] of [
+      [10, 20],
+      [11, 21],
+      [17, 20],
+      [16, 21],
+    ] as const) {
+      sketch.set(x, y, 'w');
+    }
   },
   [
-    [10, 6.5, 6.5, 6],
-    [15, 9.5, 4.6, 4.4],
-    [5, 9.5, 4.8, 4.4],
-    [10.5, 12, 5.5, 4.2],
+    [13.5, 7, 7.6, 7],
+    [21.5, 11.5, 6.2, 5.8],
+    [6.3, 11.8, 6.2, 5.8],
+    [18.5, 16.5, 6.4, 5],
+    [9.5, 17, 6.4, 4.8],
+    [14, 13, 7, 6],
   ],
   1,
 );
 const LINDEN = leafy(
-  16,
-  21,
+  22,
+  30,
   (sketch) => {
-    trunk(sketch, 7, 14, 20, 2);
+    trunk(sketch, 9, 19, 29, 3);
   },
   [
-    [8, 5, 4.6, 4.8],
-    [11, 9.5, 4.6, 4.6],
-    [5.2, 10, 4.8, 4.8],
-    [8.5, 12.5, 5, 3.6],
+    [11, 6.2, 5.4, 6.2],
+    [15.6, 11.5, 5.8, 5.8],
+    [6.4, 12, 6, 6],
+    [14.6, 17, 5.8, 4.8],
+    [7.4, 17.6, 5.6, 4.6],
+    [11, 12.5, 5.6, 6],
   ],
-  2,
+  12,
 );
 const BIRCH = leafy(
-  13,
-  22,
+  18,
+  31,
   (sketch) => {
-    birchTrunk(sketch, 6, 5, 21);
+    birchTrunk(sketch, 8, 6, 30);
   },
   [
-    [6.6, 4, 3.4, 4],
-    [8.8, 8.5, 3.4, 3.6],
-    [4.2, 9.5, 3.6, 3.6],
-    [7.6, 13, 4, 3],
+    [9, 5, 4.2, 5],
+    [12.6, 10.5, 4.6, 4.8],
+    [5.4, 11.4, 4.8, 4.8],
+    [12, 16.8, 4.8, 4.2],
+    [6.6, 18, 4.8, 3.8],
   ],
-  3,
+  23,
 );
 
 /** Without leaves: branches that divide again and again. */
-function bare(width: number, height: number, birch: boolean): Drawing {
+function bare(width: number, height: number, thick: number, birch: boolean): Drawing {
   const sketch = new Sketch(width, height);
-  const middle = Math.floor(width / 2) - 1;
+  const middle = Math.floor((width - thick) / 2);
   const grow = (x: number, y: number, angle: number, length: number, seed: number) => {
     for (let step = 0; step < length; step++) {
       const at = [
@@ -151,96 +231,112 @@ function bare(width: number, height: number, birch: boolean): Drawing {
         Math.round(y - Math.cos(angle) * step),
       ] as const;
       sketch.set(...at, length > 4 ? 't' : 'u');
+      if (length > 5) sketch.set(at[0] + 1, at[1], 'w');
     }
     if (length < 3) return;
     const [nextX, nextY] = [x + Math.sin(angle) * length, y - Math.cos(angle) * length];
     const wide = 0.42 + grain(seed, 1) * 0.3;
-    grow(nextX, nextY, angle - wide, length * 0.72, seed * 2);
-    grow(nextX, nextY, angle + wide, length * 0.72, seed * 2 + 1);
-    if (length > 4) grow(nextX, nextY, angle + 0.1, length * 0.6, seed * 2 + 7);
+    grow(nextX, nextY, angle - wide, length * 0.64, seed * 2);
+    grow(nextX, nextY, angle + wide, length * 0.64, seed * 2 + 1);
   };
-  const fork = Math.floor(height * 0.62);
-  grow(middle + 0.5, fork, -0.62, height * 0.25, 3);
-  grow(middle + 1, fork - 1, 0.66, height * 0.25, 4);
-  grow(middle + 0.7, fork, 0.02, height * 0.27, 5);
-  if (birch) birchTrunk(sketch, middle, fork - 4, height - 1);
-  else trunk(sketch, middle, fork, height - 1, 2);
+  const fork = Math.floor(height * 0.6);
+  const spread = (width / height) * 0.75;
+  grow(middle + 0.5, fork + 1, -spread, height * 0.24, 3);
+  grow(middle + thick - 1, fork - 1, spread + 0.04, height * 0.24, 4);
+  grow(middle + thick / 2 - 0.3, fork, 0.02, height * 0.26, 5);
+  if (birch) birchTrunk(sketch, middle, fork - 6, height - 1);
+  else trunk(sketch, middle, fork, height - 1, thick);
   return sketch.toDrawing();
 }
 
-/** Layers of branches, each one wider than the one above it. */
+/** Layers of branches, each one wider than the one above it, and with the tips of twigs below it. */
 function spruce(width: number, height: number, layers: number): Drawing {
   const sketch = new Sketch(width, height);
   const middle = width / 2;
   const last = height - 3;
-  trunk(sketch, Math.floor(middle) - 1, last - 1, height - 1, 2);
-  const each = last / layers;
-  for (let y = 0; y < last; y++) {
-    const part = (y % each) / each;
-    const half = 0.7 + ((Math.floor(y / each) + part * 1.7) / (layers + 0.7)) * (middle - 0.7);
+  trunk(sketch, Math.floor(middle) - 1, last - 2, height - 1, 2);
+  // From the bottom, because each layer hangs over the one below it.
+  for (let layer = layers - 1; layer >= 0; layer--) {
+    const reach = ((layer + 1.25) / (layers + 0.25)) * (middle - 0.3);
+    const from = Math.max(0, (last * (layer - 0.35)) / layers);
+    const to = (last * (layer + 1)) / layers;
     for (let x = 0; x < width; x++) {
-      const aside = (x + 0.5 - middle) / half;
+      const aside = (x + 0.5 - middle) / reach;
       if (Math.abs(aside) > 1) continue;
-      // Every layer is darker below the one above it.
-      const tone = 0.5 + aside * 0.34 - part * 0.25 + (grain(x, y, 4) - 0.5) * 0.3;
-      sketch.set(x, y, TONES[Math.min(4, Math.max(0, Math.floor(tone * 5 + 0.6)))] ?? 'g');
+      // Twigs hang down in the middle and at some places in between.
+      const hang = (1 - aside * aside) * 1.6 + (x % 3 === layer % 3 ? 1 : 0);
+      for (let y = Math.floor(from); y < Math.min(last, to - 1.6 + hang); y++) {
+        const part = (y + 0.5 - from) / (to - from);
+        if (Math.abs(aside) > part * 1.12 + 0.07) continue;
+        const shade =
+          0.36 +
+          aside * 0.24 +
+          (part - 0.5) * 0.5 +
+          (layer / layers) * 0.1 +
+          (grain(x >> 1, y, 4) - 0.5) * 0.24;
+        const tone = Math.min(TONES.length - 1, Math.max(0, Math.floor(shade * TONES.length)));
+        sketch.set(x, y, TONES[tone] ?? 'g');
+      }
     }
   }
   return sketch.toDrawing();
 }
 
 const PINE = leafy(
-  17,
-  23,
+  24,
+  32,
   (sketch) => {
-    trunk(sketch, 8, 6, 22, 2);
+    trunk(sketch, 11, 8, 31, 3);
     for (const [x, y] of [
-      [6, 12],
-      [7, 13],
-      [11, 11],
-      [10, 12],
+      [8, 17],
+      [9, 18],
+      [10, 19],
+      [16, 15],
+      [15, 16],
+      [14, 17],
     ] as const) {
-      sketch.set(x, y, 'u');
+      sketch.set(x, y, 'w');
     }
   },
   [
-    [8.5, 4, 5.4, 3.6],
-    [12.8, 8.2, 3.9, 2.7],
-    [4.2, 9.4, 4, 2.7],
-    [8.8, 7.6, 3.8, 2.4],
+    [12, 5, 7.4, 5],
+    [18.2, 11.4, 5.6, 3.8],
+    [6, 13.4, 5.8, 3.8],
+    [12.6, 10.4, 5.6, 3.6],
   ],
   6,
 );
 
 /** Trees that lose their leaves, and those that keep them. */
 export const BROADLEAVES = {
-  oak: { full: OAK, bare: bare(20, 22, false), width: 14, light: false },
-  linden: { full: LINDEN, bare: bare(16, 20, false), width: 12, light: false },
-  birch: { full: BIRCH, bare: bare(14, 21, true), width: 9, light: true },
+  oak: { full: OAK, bare: bare(28, 31, 4, false), width: 20, light: false },
+  linden: { full: LINDEN, bare: bare(22, 29, 3, false), width: 16, light: false },
+  birch: { full: BIRCH, bare: bare(18, 30, 2, true), width: 12, light: true },
 } as const;
 export type Broadleaf = keyof typeof BROADLEAVES;
 export const CONIFERS = {
-  spruce: { drawing: spruce(15, 22, 4), palette: NEEDLES, width: 12 },
-  fir: { drawing: spruce(13, 17, 3), palette: NEEDLES, width: 10 },
-  pine: { drawing: PINE, palette: PINE_NEEDLES, width: 11 },
+  spruce: { drawing: spruce(21, 32, 5), palette: NEEDLES, width: 16 },
+  fir: { drawing: spruce(17, 25, 4), palette: NEEDLES, width: 13 },
+  pine: { drawing: PINE, palette: PINE_NEEDLES, width: 14 },
 } as const;
 export type Conifer = keyof typeof CONIFERS;
 
 /** Trees that have just come up. */
 export const SEEDLINGS = {
   broad: leafy(
-    8,
     10,
+    13,
     (sketch) => {
-      trunk(sketch, 3, 5, 9, 1);
+      trunk(sketch, 4, 7, 12, 1);
     },
     [
-      [4, 3, 2.8, 3],
-      [2.8, 5, 2.2, 2],
+      [5.2, 3.8, 3.6, 3.8],
+      [3.6, 6.4, 3.2, 2.8],
+      [6.8, 6.8, 2.8, 2.6],
     ],
     9,
   ),
-  conifer: spruce(7, 10, 2),
+  conifer: spruce(9, 13, 3),
 } as const;
 
 /** Where berries hang. The more there are, the more of these are shown. */
@@ -308,7 +404,7 @@ export const BUSHES: readonly BushArt[] = [
 
 function stone(width: number, height: number, blobs: readonly Blob[], seed: number): Drawing {
   const sketch = new Sketch(width, height);
-  shadeBlobs(sketch, blobs, TONES, 0.16, seed);
+  shadeBlobs(sketch, blobs, TONES, 0.14, seed, 0.1);
   // Moss on the side without sun.
   for (let y = height - 3; y < height; y++) {
     for (let x = 0; x < width; x++) {
@@ -367,8 +463,11 @@ export const STUMP: Drawing = [
   '....cdd...',
   '....cd....',
   '....cd....',
-  '....cd....',
+  '....cdd...',
+  '....cdd...',
   '...ccdd...',
+  '...ccdd...',
+  '..cccddd..',
 ];
 export const COAL: Palette = { c: '#3a332f', d: '#544a43' };
 

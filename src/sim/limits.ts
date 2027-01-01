@@ -4,13 +4,20 @@
  */
 export const ENGINE_VERSION = 2;
 
-/** Nobody is born into a world that has reached its capacity. */
+/**
+ * Nobody is born into a world that has reached its capacity. `call` is how many cells away hunters hear
+ * each other when they look for a partner, and how much further those who fly hear than elsewhere.
+ * Where it is 0, hunters on the ground only find those whom they see.
+ */
 export const WORLD_SIZES = {
-  small: { width: 64, height: 40, capacity: 600 },
-  medium: { width: 96, height: 60, capacity: 600 },
-  large: { width: 128, height: 80, capacity: 600 },
-  wide: { width: 192, height: 120, capacity: 800 },
-  giant: { width: 256, height: 160, capacity: 1200 },
+  small: { width: 64, height: 40, capacity: 600, call: 0 },
+  medium: { width: 96, height: 60, capacity: 600, call: 0 },
+  large: { width: 128, height: 80, capacity: 600, call: 0 },
+  wide: { width: 192, height: 120, capacity: 800, call: 0 },
+  giant: { width: 256, height: 160, capacity: 1200, call: 0 },
+  // The same land for fewer animals, so hunters have to call each other. 2.0.0 does not know these two.
+  broad: { width: 192, height: 120, capacity: 600, call: 40 },
+  vast: { width: 256, height: 160, capacity: 900, call: 40 },
 } as const;
 
 export type WorldSize = keyof typeof WORLD_SIZES;

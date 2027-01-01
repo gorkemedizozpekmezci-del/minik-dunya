@@ -128,7 +128,7 @@ describe('a world of version 1.0.0', () => {
       expect(findFaults(world)).toEqual([]);
       expect(countAnimals(world).rabbit).toBeGreaterThan(before.rabbit / 4);
       const data = toSaveData(save);
-      expect(data).toMatchObject({ version: 2, engine: 2 });
+      expect(data).toMatchObject({ version: 3, engine: 2 });
       expect(readSave(JSON.parse(JSON.stringify(data)))).toEqual({ ok: true, value: save });
     }
   });

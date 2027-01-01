@@ -1,8 +1,8 @@
 import { PLANT_LEVELS } from '../live/frame.ts';
-import { GENES, forSpecies, type Genes, type Species } from '../sim/index.ts';
-import { ANIMALS, POSES, dressPoses, type Pose } from './animals.ts';
+import { GENES, SPECIES, forSpecies, type Genes, type Species } from '../sim/index.ts';
+import { POSES, drawnAnimal, dressPoses, type Pose } from './animals.ts';
 import type { Drawing, Palette } from './art.ts';
-import { USUAL, coatIndex, eachCoat, furColors } from './coats.ts';
+import { USUAL, coatIndex, furColors } from './coats.ts';
 import { LEAVES as LEAF_COLORS, type Leaves } from './dress.ts';
 import {
   BIRCH_LEAVES,
@@ -83,16 +83,21 @@ export interface Sprite {
   mirrored: boolean;
 }
 
+/** What stands on the ground, and the soft shadow right below it. */
+export interface Plant extends Sprite {
+  contact: Sprite;
+}
+
 export interface Plants {
-  trees: Record<Broadleaf, Record<Leaves, Sprite>>;
+  trees: Record<Broadleaf, Record<Leaves, Plant>>;
   /** Trees that have just come up. */
-  seedlings: { broad: Record<Leaves, Sprite>; conifer: Sprite };
-  conifers: Record<Conifer, Sprite>;
-  rocks: readonly Sprite[];
-  burnt: Sprite;
-  fallen: Sprite;
+  seedlings: { broad: Record<Leaves, Plant>; conifer: Plant };
+  conifers: Record<Conifer, Plant>;
+  rocks: readonly Plant[];
+  burnt: Plant;
+  fallen: Plant;
   /** Each kind from one without berries to one that is full of them. */
-  bushes: readonly (readonly Sprite[])[];
+  bushes: readonly (readonly Plant[])[];
 }
 
 /** All that makes a difference for how an animal looks. */
@@ -128,40 +133,33 @@ export interface Sprites {
   shadow: (species: Species, adult: boolean) => Sprite;
 }
 
-const SHADOW: Palette = { s: 'rgb(35 50 35 / 0.24)' };
+/** Where something touches the ground, there is hardly any light, and a bit more around it. */
+const SHADOW: Palette = { d: 'rgb(22 36 46 / 0.3)', s: 'rgb(22 36 46 / 0.15)' };
 /** For an adult and for a young one. */
 const SHADOW_WIDTHS: Record<Species, readonly [number, number]> = {
-  rabbit: [9, 6],
-  squirrel: [8, 5],
-  deer: [14, 9],
-  boar: [15, 8],
-  fox: [13, 8],
-  wolf: [15, 9],
-  bear: [19, 11],
-  songbird: [6, 5],
-  hawk: [11, 7],
-  owl: [10, 6],
-  fish: [7, 5],
-  duck: [11, 6],
-  frog: [8, 5],
+  rabbit: [7, 5],
+  squirrel: [6, 5],
+  deer: [17, 11],
+  boar: [17, 9],
+  fox: [12, 8],
+  wolf: [18, 10],
+  bear: [27, 14],
+  songbird: [5, 5],
+  hawk: [12, 8],
+  owl: [9, 7],
+  fish: [6, 5],
+  duck: [9, 5],
+  frog: [6, 5],
 };
-const shadowOf = (width: number): Drawing => [
-  `..${'s'.repeat(width - 4)}..`,
-  's'.repeat(width),
-  `..${'s'.repeat(width - 4)}..`,
-];
-
-/** Puts a drawing on its shadow, once and for all, because it never moves. */
-function plant(drawing: Drawing, palette: Palette, width: number): HTMLCanvasElement {
-  const sprite = paint(drawing, palette);
-  const shadow = paint(shadowOf(width), SHADOW);
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(sprite.width, width);
-  canvas.height = sprite.height + 1;
-  const context = canvas.getContext('2d');
-  context?.drawImage(shadow, Math.floor((canvas.width - width) / 2), canvas.height - 3);
-  context?.drawImage(sprite, Math.floor((canvas.width - sprite.width) / 2), 0);
-  return canvas;
+/** A flat ellipse. Its height is odd, so that there is a middle row. */
+function shadowOf(width: number): Drawing {
+  const half = Math.max(1, Math.round(width * 0.13));
+  return Array.from({ length: half * 2 + 1 }, (_, y) =>
+    Array.from({ length: width }, (_, x) => {
+      const reach = Math.hypot((x + 0.5) / (width / 2) - 1, (y - half) / (half + 0.5));
+      return reach < 0.66 ? 'd' : reach <= 1 ? 's' : '.';
+    }).join(''),
+  );
 }
 
 /** Snow, and its edge, which stands out from a white ground. */
@@ -174,7 +172,7 @@ function putSnow(drawing: Drawing): Drawing {
       if (color === '.') return color;
       if (isEmpty(x, y - 1)) return 'Z';
       // Light parts are on top.
-      return isEmpty(x, y - 2) || color === 'j' ? 'Y' : color;
+      return isEmpty(x, y - 2) || 'ij'.includes(color) ? 'Y' : color;
     }).join(''),
   );
 }
@@ -248,8 +246,8 @@ function paintBolt(width: number, height: number): HTMLCanvasElement {
   return canvas;
 }
 
-/** Every phone can take pictures of this size. */
-const [ATLAS_WIDTH, ATLAS_HEIGHT] = [1024, 2048];
+/** Every graphics card with WebGL 2 can take pictures of this size. */
+const [ATLAS_WIDTH, ATLAS_HEIGHT] = [2048, 2048];
 
 /** The color as a number, in the order of the bytes of an image. */
 function toPixel(color: string): number {
@@ -257,8 +255,14 @@ function toPixel(color: string): number {
   return ((255 << 24) | ((value & 255) << 16) | (value & 0xff00) | (value >> 16)) >>> 0;
 }
 
+/** A drawing as the codes of its letters. */
+interface Cut {
+  width: number;
+  codes: Uint8Array;
+}
+
 /**
- * Puts drawings next to each other, row by row. Animals come first and are written pixel by pixel:
+ * Puts drawings next to each other, on shelves. Animals come first and are written pixel by pixel:
  * there are thousands of them, because of their genes.
  */
 function createAtlas() {
@@ -268,25 +272,35 @@ function createAtlas() {
   const context = atlas.getContext('2d');
   const image = new ImageData(ATLAS_WIDTH, ATLAS_HEIGHT);
   const pixels = new Uint32Array(image.data.buffer);
-  let [x, y, rowHeight] = [0, 0, 0];
+  /** Rows of drawings that are about as tall as each other, so that little room is lost. */
+  const shelves: { x: number; y: number; height: number }[] = [];
+  let used = 0;
   const place = (width: number, height: number, sway: number): Sprite => {
-    if (x + width > ATLAS_WIDTH) [x, y, rowHeight] = [0, y + rowHeight + 1, 0];
-    if (y + height > ATLAS_HEIGHT) throw new Error('The atlas is too small');
-    const sprite = { x, y, width, height, sway, mirrored: false };
-    x += width + 1;
-    rowHeight = Math.max(rowHeight, height);
+    let best: (typeof shelves)[number] | undefined;
+    for (const shelf of shelves) {
+      const spare = shelf.height - height;
+      if (spare < 0 || spare > 2 || shelf.x + width > ATLAS_WIDTH) continue;
+      if (!best || shelf.height < best.height) best = shelf;
+    }
+    if (!best) {
+      best = { x: 0, y: used, height };
+      shelves.push(best);
+      used += height + 1;
+      if (used > ATLAS_HEIGHT) throw new Error('The atlas is too small');
+    }
+    const sprite = { x: best.x, y: best.y, width, height, sway, mirrored: false };
+    best.x += width + 1;
     return sprite;
   };
   /** `colors` are the pixels for each letter, by its code. Nothing is where it is 0. */
-  const write = (drawing: Drawing, colors: Uint32Array) => {
-    const sprite = place(drawing[0]?.length ?? 0, drawing.length, 0);
-    const { width } = sprite;
-    drawing.forEach((row, line) => {
-      const start = (sprite.y + line) * ATLAS_WIDTH + sprite.x;
+  const write = ({ width, codes }: Cut, colors: Uint32Array) => {
+    const sprite = place(width, codes.length / width, 0);
+    for (let from = 0; from < codes.length; from += width) {
+      const start = (sprite.y + from / width) * ATLAS_WIDTH + sprite.x;
       for (let column = 0; column < width; column++) {
-        pixels[start + column] = colors[row.charCodeAt(column)] ?? 0;
+        pixels[start + column] = colors[codes[from + column] ?? 0] ?? 0;
       }
-    });
+    }
     return sprite;
   };
   /** To be called after the last animal. */
@@ -315,71 +329,135 @@ export function getMirror(): HTMLCanvasElement {
   return mirror;
 }
 
+/** Milliseconds of work before the page gets a chance to do something else. */
+const SLICE = 10;
+let baking: Generator<undefined, Sprites> | undefined;
 let shared: Sprites | undefined;
-/** Painted once, when they are needed for the first time. */
-export function getSprites(): Sprites {
-  return (shared ??= createSprites());
+let ready: Promise<Sprites> | undefined;
+const waiting = new Set<() => void>();
+
+function bakeOn(): void {
+  baking ??= bakeSprites();
+  const { done, value } = baking.next();
+  if (!done) return;
+  shared = value;
+  for (const tell of waiting) tell();
 }
 
-/** Paints every drawing at its real size. */
-function createSprites(): Sprites {
+/** Lets the page draw and listen. A timer would be held back by the browser. */
+const pause = () =>
+  new Promise<void>((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      resolve();
+    };
+    port2.postMessage(null);
+  });
+
+/** Paints all drawings, once and little by little, so that the page does not freeze. */
+export function prepareSprites(): Promise<Sprites> {
+  ready ??= (async () => {
+    while (!hasSprites()) {
+      const end = performance.now() + SLICE;
+      while (!hasSprites() && performance.now() < end) bakeOn();
+      await pause();
+    }
+    return getSprites();
+  })();
+  return ready;
+}
+
+export const hasSprites = (): boolean => shared !== undefined;
+/** Tells when all drawings are ready. Gives back how to stop that. */
+export function onSprites(tell: () => void): () => void {
+  waiting.add(tell);
+  return () => {
+    waiting.delete(tell);
+  };
+}
+
+/** All drawings. Whoever cannot wait for them gets them at once, but the page stands still. */
+export function getSprites(): Sprites {
+  while (!shared) bakeOn();
+  return shared;
+}
+
+/** Paints every drawing at its real size. Stops now and then, to go on later. */
+function* bakeSprites(): Generator<undefined, Sprites> {
   const { atlas, write, finish, add } = createAtlas();
-  const dress = (species: Species, adult: boolean): Pictures[] => {
+  function* dress(species: Species, adult: boolean): Generator<undefined, Pictures[]> {
     const all: Pictures[] = [];
     const palettes = Array.from({ length: GENES.shade }, (_, shade) => {
-      const colors = furColors(species, ANIMALS[species].palette, shade);
+      const colors = furColors(species, drawnAnimal(species).palette, shade);
       const pixels = new Uint32Array(128);
       for (const [letter, color] of Object.entries(colors)) {
         pixels[letter.charCodeAt(0)] = toPixel(color);
       }
       return pixels;
     });
-    // They are the same in every shade.
-    const drawings = new Map<string, ReturnType<typeof dressPoses>>();
-    eachCoat(({ shade, pattern, build }, index) => {
+    for (let pattern = 0; pattern < GENES.pattern; pattern++) {
       // The young all have the same size.
-      const same = adult ? undefined : all[coatIndex({ shade, pattern, build: 0 })];
-      if (same) {
-        all[index] = same;
-        return;
-      }
-      const colors = palettes[shade] as Uint32Array;
-      const cut = `${pattern} ${build}`;
-      const poses = drawings.get(cut) ?? dressPoses(species, adult, pattern, build);
-      drawings.set(cut, poses);
-      // Some pictures are there more than once.
-      const known = new Map<string, { left: Sprite; right: Sprite }>();
-      all[index] = Object.fromEntries(
-        POSES.map((pose) => [
-          pose,
+      for (let build = 0; build < (adult ? GENES.build : 1); build++) {
+        const poses = dressPoses(species, adult, pattern, build);
+        // Some pictures are there more than once.
+        const cuts = new Map<string, Cut>();
+        const keys = POSES.map((pose) =>
           poses[pose].map((drawing) => {
-            const key = drawing.join();
-            const before = known.get(key);
-            if (before) return before;
-            const right = write(drawing, colors);
-            const sprites = { right, left: { ...right, mirrored: true } };
-            known.set(key, sprites);
-            return sprites;
+            const key = drawing.join('');
+            const width = drawing[0]?.length ?? 1;
+            const codes = Uint8Array.from(key, (letter) => letter.charCodeAt(0));
+            const name = `${width} ${key}`;
+            if (!cuts.has(name)) cuts.set(name, { width, codes });
+            return name;
           }),
-        ]),
-      ) as Pictures;
-    });
+        );
+        palettes.forEach((colors, shade) => {
+          const sprites = new Map(
+            Array.from(cuts, ([name, cut]) => {
+              const right = write(cut, colors);
+              return [name, { right, left: { ...right, mirrored: true } }];
+            }),
+          );
+          const pictures = Object.fromEntries(
+            POSES.map((pose, index) => [pose, keys[index]?.map((name) => sprites.get(name))]),
+          ) as Pictures;
+          const builds = adult ? [build] : Array.from({ length: GENES.build }, (_, each) => each);
+          for (const each of builds) all[coatIndex({ shade, pattern, build: each })] = pictures;
+        });
+        yield;
+      }
+    }
     return all;
-  };
-  const animals = forSpecies((species) => ({
-    adult: dress(species, true),
-    young: dress(species, false),
-  }));
+  }
+  const animals = {} as Record<Species, Record<'adult' | 'young', Pictures[]>>;
+  for (const species of SPECIES) {
+    animals[species] = {
+      adult: yield* dress(species, true),
+      young: yield* dress(species, false),
+    };
+  }
   finish();
+  yield;
   const shadows = forSpecies((species) => ({
     adult: add(paint(shadowOf(SHADOW_WIDTHS[species][0]), SHADOW)),
     young: add(paint(shadowOf(SHADOW_WIDTHS[species][1]), SHADOW)),
   }));
+  const contacts = new Map<number, Sprite>();
+  const contactOf = (width: number): Sprite => {
+    const known = contacts.get(width);
+    if (known) return known;
+    const contact = add(paint(shadowOf(width), SHADOW));
+    contacts.set(width, contact);
+    return contact;
+  };
   const plants = (snowy: boolean): Plants => {
-    const put = (drawing: Drawing, palette: Palette, width: number) =>
-      snowy
-        ? plant(putSnow(drawing), { ...palette, ...SNOW }, width)
-        : plant(drawing, palette, width);
+    const put = (drawing: Drawing, palette: Palette) =>
+      snowy ? paint(putSnow(drawing), { ...palette, ...SNOW }) : paint(drawing, palette);
+    const plant = (picture: HTMLCanvasElement, width: number, sway = 0): Plant => ({
+      ...add(picture, sway),
+      contact: contactOf(width),
+    });
     const palettesOf = (light: boolean): Record<Leaves, Palette> => ({
       green: light ? BIRCH_LEAVES : LEAVES,
       golden: GOLDEN,
@@ -391,9 +469,10 @@ function createSprites(): Sprites {
       return Object.fromEntries(
         LEAF_COLORS.map((leaves) => {
           const isBare = leaves === 'bare';
-          return [leaves, add(put(isBare ? bare : full, palettes[leaves], width), isBare ? 1 : 3)];
+          const picture = put(isBare ? bare : full, palettes[leaves]);
+          return [leaves, plant(picture, width, isBare ? 1 : 3)];
         }),
-      ) as Record<Leaves, Sprite>;
+      ) as Record<Leaves, Plant>;
     };
     const seedling = (light: boolean) => {
       const palettes = palettesOf(light);
@@ -401,41 +480,45 @@ function createSprites(): Sprites {
       const sprites = Object.fromEntries(
         Object.entries(full).map(([leaves, palette]) => [
           leaves,
-          add(put(SEEDLINGS.broad, palette, 6), 1),
+          plant(put(SEEDLINGS.broad, palette), 7, 1),
         ]),
-      ) as Record<Exclude<Leaves, 'bare'>, Sprite>;
+      ) as Record<Exclude<Leaves, 'bare'>, Plant>;
       // Only a twig is left in winter.
-      const twig = SEEDLINGS.broad.map((row) => row.replace(/[jhgsv]/g, '.'));
-      return { ...sprites, bare: add(put(twig, bare, 6), 1) };
+      const twig = SEEDLINGS.broad.map((row) => row.replace(/[ijhgsv]/g, '.'));
+      return { ...sprites, bare: plant(put(twig, bare), 5, 1) };
     };
     const { oak, linden, birch } = BROADLEAVES;
     const conifer = ({ drawing, palette, width }: (typeof CONIFERS)[Conifer]) =>
-      add(put(drawing, palette, width), 2);
+      plant(put(drawing, palette), width, 2);
     const { spruce, fir, pine } = CONIFERS;
     return {
       trees: { oak: tree(oak), linden: tree(linden), birch: tree(birch) },
       seedlings: {
         broad: seedling(false),
-        conifer: add(put(SEEDLINGS.conifer, NEEDLES, 6), 1),
+        conifer: plant(put(SEEDLINGS.conifer, NEEDLES), 7, 1),
       },
       conifers: { spruce: conifer(spruce), fir: conifer(fir), pine: conifer(pine) },
-      rocks: ROCKS.map(({ drawing, width }) => add(put(drawing, STONE, width))),
-      burnt: add(put(STUMP, COAL, 8)),
-      fallen: add(put(LOG, BARK, 16)),
+      rocks: ROCKS.map(({ drawing, width }) => plant(put(drawing, STONE), width)),
+      burnt: plant(put(STUMP, COAL), 8),
+      fallen: plant(put(LOG, BARK), 18),
       bushes: BUSHES.map(({ drawing, palette, berry, berries }) =>
         Array.from({ length: PLANT_LEVELS }, (_, level) => {
-          const bush = put(drawing, palette, 12);
+          const bush = put(drawing, palette);
           const context = bush.getContext('2d');
           for (const [x, y] of berries.slice(0, level * 2)) {
             if (!context) break;
             context.fillStyle = berry;
             context.fillRect(x, y, 1, 1);
           }
-          return add(bush, 1);
+          return plant(bush, 12, 1);
         }),
       ),
     };
   };
+  const plain = plants(false);
+  yield;
+  const snowy = plants(true);
+  yield;
   return {
     atlas,
     animal: (who, pose, facing, picture = 0) => {
@@ -444,7 +527,7 @@ function createSprites(): Sprites {
       const { left, right } = pictures[picture % pictures.length] as (typeof pictures)[number];
       return facing > 0 ? right : left;
     },
-    plants: { plain: plants(false), snowy: plants(true) },
+    plants: { plain, snowy },
     flames: FLAMES.map((drawing) => add(paint(drawing, EMBERS))),
     smoke: add(paint(SMOKE, ASH)),
     funnel: SLICES.map((width) => add(paintSlice(width))),
@@ -456,17 +539,18 @@ function createSprites(): Sprites {
 }
 
 /** Every drawing with its palette, for the tests. */
-export const DRAWINGS: readonly { name: string; drawing: Drawing; palette: Palette }[] = [
-  ...Object.entries(ANIMALS).flatMap(([species, { palette, ...ages }]) =>
-    Object.entries(ages).flatMap(([age, poses]) =>
-      POSES.flatMap((pose) =>
-        poses[pose].map((drawing, picture) => ({
-          name: `${species} ${age} ${pose} ${String(picture)}`,
-          drawing,
-          palette,
-        })),
+export const listDrawings = (): { name: string; drawing: Drawing; palette: Palette }[] => [
+  ...SPECIES.map((species) => ({ species, ...drawnAnimal(species) })).flatMap(
+    ({ species, palette, ...ages }) =>
+      Object.entries(ages).flatMap(([age, poses]) =>
+        POSES.flatMap((pose) =>
+          poses[pose].map(({ drawing }, picture) => ({
+            name: `${species} ${age} ${pose} ${String(picture)}`,
+            drawing,
+            palette,
+          })),
+        ),
       ),
-    ),
   ),
   ...Object.entries(BROADLEAVES).flatMap(([name, { full, bare }]) => [
     { name: `tree ${name}`, drawing: full, palette: LEAVES },

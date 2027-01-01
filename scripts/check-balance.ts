@@ -4,7 +4,8 @@
  *
  *     npm run test:balance                                     5 seeds, 20 minutes each
  *     npm run test:balance -- --seeds=20 --minutes=60          a long check
- *     npm run test:balance -- --from=21 --world=forest         other seeds, one world
+ *     npm run test:balance -- --from=21 --world=woods          other seeds, one world, which
+ *                                                              may also be one of version 2.0.0
  *     npm run test:balance -- --arrivals                       animals may arrive, as in the app
  *     npm run test:balance -- --disaster                       a drought with a large fire after 3 minutes,
  *                                                              then every 5 minutes another disaster, and
@@ -29,7 +30,7 @@ import {
   type Species,
   type World,
 } from '../src/sim/index.ts';
-import { WORLD_IDS, readyWorld, type WorldId } from '../src/worlds/index.ts';
+import { NEW_WORLDS, WORLD_IDS, readyWorld, type WorldId } from '../src/worlds/index.ts';
 
 /** Out of 100 worlds: where all species live on, and where the four of version 1 do. */
 const REQUIRED = { alone: 75, arrivals: 95 } as const;
@@ -50,8 +51,9 @@ interface Outcome extends Job {
   summary: string;
 }
 
+const startsEmpty = (id: WorldId) => id === 'plain' || id === 'empty';
 /** No climber comes to a world without trees. */
-const isExpected = (species: Species, id: WorldId) => id !== 'empty' || !TRAITS[species].climbs;
+const isExpected = (species: Species, id: WorldId) => !startsEmpty(id) || !TRAITS[species].climbs;
 
 const MINUTE = 60 * TICKS_PER_SECOND;
 const FIRST_DISASTER = 3 * MINUTE;
@@ -77,7 +79,7 @@ function strike(world: World, size: keyof typeof WORLD_SIZES): void {
 function run(job: Job): Outcome {
   const { id, seed, minutes, disaster } = job;
   const setup = readyWorld(id, seed);
-  const arrivals = id === 'empty' || disaster || job.arrivals ? 1 : 0;
+  const arrivals = startsEmpty(id) || disaster || job.arrivals ? 1 : 0;
   const world = createWorld({ ...setup, settings: { ...setup.settings, arrivals } });
   const ranges = SPECIES.map((species) => ({ species, min: Infinity, max: 0, lost: 0 }));
   const ticks = minutes * 60 * TICKS_PER_SECOND;
@@ -114,7 +116,8 @@ async function main() {
       arrivals: { type: 'boolean', default: false },
     },
   });
-  const ids = WORLD_IDS.filter((id) => values.world === undefined || id === values.world);
+  const ids =
+    values.world === undefined ? NEW_WORLDS : WORLD_IDS.filter((id) => id === values.world);
   const jobs = ids.flatMap((id) =>
     Array.from({ length: Number(values.seeds) }, (_, index) => ({
       id,

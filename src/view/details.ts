@@ -83,13 +83,13 @@ export function drawFalling(
   }
 }
 
-/** Warm lights in summer nights. They drift slowly and never flicker. */
-export function drawFireflies(
+/** Warm lights in summer nights. They drift slowly and never flicker. Names the place of each one. */
+export function eachFirefly(
   { x0, x1, y0, y1 }: Bounds,
   width: number,
   beat: number,
   isHome: (at: number) => boolean,
-  fill: Fill,
+  visit: (x: number, y: number) => void,
 ): void {
   for (let y = y0; y < y1; y++) {
     for (let x = x0; x < x1; x++) {
@@ -98,9 +98,7 @@ export function drawFireflies(
       const turn = beat * 0.35 + chance(at, 11) * 40;
       const left = x * CELL + 8 + Math.sin(turn) * 12 + Math.sin(turn * 2.7) * 4;
       const top = y * CELL + 4 + Math.cos(turn * 1.3) * 8;
-      fill('#b9b34f', left - 1, top, 3, 1);
-      fill('#b9b34f', left, top - 1, 1, 3);
-      fill('#fff3a0', left, top, 1, 1);
+      visit(left, top);
     }
   }
 }

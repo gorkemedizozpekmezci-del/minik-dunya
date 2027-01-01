@@ -1,0 +1,23 @@
+{
+  "start": "#world=2.islands.2.large.20270101.100-100-100-100-100-1-1.120-34-36-16-12-6-5-18-5-5-24-14-14",
+  "after": {
+    "ticks": 600,
+    "tick": 1360,
+    "hash": "64378db8b16820f76dce5a2375f46b4ec838a4f17fb789a6465a867df4f05323",
+    "counts": {
+      "rabbit": 192,
+      "squirrel": 52,
+      "deer": 50,
+      "boar": 23,
+      "fox": 16,
+      "wolf": 7,
+      "bear": 7,
+      "songbird": 36,
+      "hawk": 8,
+      "owl": 9,
+      "fish": 36,
+      "duck": 24,
+      "frog": 18
+    }
+  }
+}

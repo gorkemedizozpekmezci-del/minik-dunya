@@ -171,7 +171,7 @@ describe('a link', () => {
     ]) {
       expect(await readLink(wrong), wrong.slice(0, 60)).toEqual(broken);
     }
-    expect(await readLink(change(0, '3'))).toEqual(newer);
+    expect(await readLink(change(0, '4'))).toEqual(newer);
     expect(await readLink(change(2, String(ENGINE_VERSION + 1)))).toEqual(newer);
     expect(await readLink(change(1, 'A'.repeat(25_000)))).toEqual({ ok: false, problem: 'large' });
     expect(await readLink('')).toBeNull();
@@ -332,7 +332,7 @@ describe('a saved world', () => {
       expect(readSave({ ...data, ...change }), JSON.stringify(change).slice(0, 80)).toEqual(broken);
     }
     // Something from later is not broken, even if it looks different.
-    expect(readSave({ ...data, version: 3, extra: 1 })).toEqual(newer);
+    expect(readSave({ ...data, version: 4, extra: 1 })).toEqual(newer);
     expect(readSave({ ...data, engine: ENGINE_VERSION + 1 })).toEqual(newer);
   });
 

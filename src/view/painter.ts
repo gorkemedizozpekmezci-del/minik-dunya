@@ -1,5 +1,6 @@
 import type { Size } from './camera.ts';
 import type { Bounds, PutGround } from './ground.ts';
+import type { Light, Tone } from './lights.ts';
 import type { Sun } from './motion.ts';
 import type { Scenery, Strip } from './scenery.ts';
 import type { Sprite } from './sprites.ts';
@@ -60,7 +61,7 @@ export interface Painter {
   changeInks(): boolean;
 
   start(view: View): void;
-  /** `step` moves the ripples on the water. */
+  /** `step` moves the ripples on the water. Also the shadows right below the scenery. */
   drawGround(step: number): void;
   /** Trees, rocks and bushes of a row. */
   drawStrip(strip: Strip): void;
@@ -78,6 +79,11 @@ export interface Painter {
     radiusY: number,
     thickness: number,
   ): void;
+  /**
+   * Puts all that was drawn so far into the light of the sky, of which only the part `ambient` is left,
+   * and lets some things shine.
+   */
+  light(ambient: Tone, lights: readonly Light[]): void;
   /** Boxes of one color on top of everything. */
   cover(color: string, alpha: number, boxes: readonly Box[]): void;
   finish(): void;

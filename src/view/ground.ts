@@ -8,11 +8,15 @@ const BLADES = ['#a89653', '#92994e', '#7a9848', '#6f9445', '#638d40'] as const;
 
 /** All that is not grass, by its name. */
 const OTHERS = {
-  water: '#4391c6',
+  /** From the shore to the middle of a lake. */
+  water: '#4f9fcd',
+  lower: '#4190c2',
+  deep: '#367fb3',
+  deepest: '#2d6fa3',
   /** From the shore outwards. */
   foam: '#d3ebf3',
-  surf: '#8cc4e2',
-  shallow: '#5aa3d2',
+  surf: '#93cbe3',
+  shallow: '#67b2d6',
   sand: '#e8d6a5',
   grain: '#d3bf88',
   shell: '#fdf3e3',
@@ -57,8 +61,9 @@ export const TIP = BLADE + BLADES.length;
 const names = Object.keys(OTHERS) as Name[];
 export const inkOf = (name: Name) => TIP + BLADES.length + names.indexOf(name);
 
+/** The first one of four, from the shore on. */
 export const WATER = inkOf('water');
-/** The first one of three. */
+/** The first one of three. They come right after the water. */
 export const FOAM = inkOf('foam');
 export const [ICE, SNOW] = [inkOf('ice'), inkOf('snow')];
 const [SAND, GRAIN, SHELL, PEBBLE] = [
@@ -120,7 +125,7 @@ const RINGS: readonly (readonly (readonly [number, number])[])[] = [
 /** The color of each kind of terrain from high above. */
 export const TERRAIN_COLORS: Readonly<Record<number, string>> = {
   [Terrain.meadow]: '#84a852',
-  [Terrain.water]: '#4391c6',
+  [Terrain.water]: '#4190c2',
   [Terrain.sand]: '#e8d6a5',
   [Terrain.rock]: '#a5a298',
   [Terrain.tree]: '#3f7a48',
@@ -128,6 +133,37 @@ export const TERRAIN_COLORS: Readonly<Record<number, string>> = {
   [Terrain.burnt]: '#6b5f50',
   [Terrain.fallen]: '#8a7350',
 };
+
+/** So many parts of a cell are there, for the depth of the water. */
+const DEPTH = 10;
+/** From these depths on, the water has the next tone. */
+const TONES = [16, 29, 44] as const;
+const DEEPEST = 60;
+
+/** How far each cell is from the next one with land. All that is no water is 0. */
+function depthsOf({ width, height }: Size, terrain: Uint8Array): Uint8Array {
+  const depths = Uint8Array.from(terrain, (kind) => (kind === Terrain.water ? DEEPEST : 0));
+  const visit = (x: number, y: number, way: 1 | -1) => {
+    const at = y * width + x;
+    let depth = depths[at] ?? 0;
+    if (depth === 0) return;
+    // The neighbors that were visited before. Lakes go on beyond the map.
+    for (const [dx, dy, far] of [
+      [-way, 0, DEPTH],
+      [0, -way, DEPTH],
+      [-way, -way, DEPTH * 1.4],
+      [way, -way, DEPTH * 1.4],
+    ] as const) {
+      const [column, line] = [x + dx, y + dy];
+      if (column < 0 || line < 0 || column >= width || line >= height) continue;
+      depth = Math.min(depth, (depths[line * width + column] ?? 0) + far);
+    }
+    depths[at] = depth;
+  };
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) visit(x, y, 1);
+  for (let y = height - 1; y >= 0; y--) for (let x = width - 1; x >= 0; x--) visit(x, y, -1);
+  return depths;
+}
 
 /** Cells along each side of a part. */
 export const CHUNK = 12;
@@ -200,6 +236,10 @@ export class Ground {
   private readonly flooded = new Set<number>();
   /** How deep the cracks of a cell are, from 1 to 3. */
   private readonly cracks = new Map<number, number>();
+  /** How far each cell of water is from the land, in parts of a cell. */
+  private readonly depths: Uint8Array;
+  /** Whether land has become water, or the other way around. */
+  private moved = false;
   /** Where grass is painted next, so that every part gets its turn. */
   private turn = 0;
   /** Whether something is left for the next image. Then it is drawn, also in a pause. */
@@ -212,6 +252,7 @@ export class Ground {
     /** See `Wardrobe`. */
     private readonly dresses: Uint8Array,
   ) {
+    this.depths = depthsOf(map, terrain);
     this.columns = Math.ceil(map.width / CHUNK);
     this.parts = Array.from({ length: this.columns * Math.ceil(map.height / CHUNK) }, () => ({
       painted: false,
@@ -238,6 +279,7 @@ export class Ground {
   /** To be called after a cell has changed. */
   update(at: number, newKind: boolean): void {
     if (newKind || this.levels[at] !== 0) this.charred.delete(at);
+    if (newKind) this.moved = true;
     // Ice carries animals, so it has to be seen soon.
     this.refresh(at, newKind || this.terrain[at] === Terrain.water);
   }
@@ -342,6 +384,7 @@ export class Ground {
   /** Paints what is missing in a part of the map. */
   paint({ x0, x1, y0, y1 }: Bounds, put: PutGround): void {
     this.waiting = false;
+    if (this.moved) this.measure();
     const seen: Part[] = [];
     for (let row = Math.floor(y0 / CHUNK); row * CHUNK < y1; row++) {
       for (let column = Math.floor(x0 / CHUNK); column * CHUNK < x1; column++) {
@@ -367,6 +410,55 @@ export class Ground {
       if (part) budget -= this.paintSome(part.stale, budget, put);
     }
     this.waiting = seen.some((part) => part.faded || part.urgent.size + part.stale.size > 0);
+  }
+
+  /** Finds out again how deep the water is, after the land has changed. */
+  private measure(): void {
+    this.moved = false;
+    const { width } = this.map;
+    depthsOf(this.map, this.terrain).forEach((depth, at) => {
+      if (depth === this.depths[at]) return;
+      this.depths[at] = depth;
+      // Each cell blends into all around it.
+      const [x, y] = [at % width, Math.floor(at / width)];
+      for (let line = Math.max(0, y - 1); line <= Math.min(this.map.height - 1, y + 1); line++) {
+        for (let column = Math.max(0, x - 1); column <= Math.min(width - 1, x + 1); column++) {
+          this.markStale(column, line, false);
+        }
+      }
+    });
+  }
+
+  /** Gives the water its tones. They end in dots, and not at the border of a cell. */
+  private paintDepth(x: number, y: number, inks: Uint8Array, start: number, row: number): void {
+    const { width, height } = this.map;
+    const depthAt = (column: number, line: number) => {
+      const cellX = Math.min(width - 1, Math.max(0, column));
+      const cellY = Math.min(height - 1, Math.max(0, line));
+      return this.depths[cellY * width + cellX] ?? 0;
+    };
+    const around = [-1, 0, 1].map((line) =>
+      [-1, 0, 1].map((column) => depthAt(x + column, y + line)),
+    );
+    if (Math.max(...around.flat()) < TONES[0]) return;
+    for (let py = 0; py < CELL; py++) {
+      // Between the middles of four cells.
+      const down = (py + 0.5) / CELL + 0.5;
+      const [above, below] = [around[Math.floor(down)], around[Math.floor(down) + 1]];
+      const shareY = down % 1;
+      for (let px = 0; px < CELL; px++) {
+        const at = start + py * row + px;
+        if (inks[at] !== WATER) continue;
+        const side = (px + 0.5) / CELL + 0.5;
+        const [column, shareX] = [Math.floor(side), side % 1];
+        const over = (above?.[column] ?? 0) * (1 - shareX) + (above?.[column + 1] ?? 0) * shareX;
+        const under = (below?.[column] ?? 0) * (1 - shareX) + (below?.[column + 1] ?? 0) * shareX;
+        // Where two tones meet, every other pixel has the next one already.
+        const dots = ((px + py) % 2) * 2.4 + (py % 2) * 1.2;
+        const depth = over * (1 - shareY) + under * shareY + dots;
+        inks[at] = WATER + TONES.filter((tone) => depth >= tone).length;
+      }
+    }
   }
 
   /** Says how many cells it has painted. */
@@ -494,6 +586,7 @@ export class Ground {
       }
     } else if (kind === Terrain.water) {
       const isShore = this.paintShore(x, y, inks, start, row);
+      this.paintDepth(x, y, inks, start, row);
       if (isShore && isReed({ ...this.map, terrain: this.terrain }, at)) {
         // They are not only for the eye: fish hide between them.
         const left = speckle(at, 6) % 2 === 0 ? 1 : 11;
