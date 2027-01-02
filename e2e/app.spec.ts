@@ -244,13 +244,19 @@ test('an animal can be followed with a click', async ({ page }) => {
     await page.waitForTimeout(900);
     await button(page, 'Pause').click();
     const before = await look(page);
+    const [chosen] = await card(page).getByRole('heading').allInnerTexts();
     await map(page).focus();
     await page.keyboard.press('Escape');
-    const { width, height } = page.viewportSize() ?? { width: 0, height: 0 };
-    expect(before).not.toBe(await look(page));
-    await map(page).click({ position: { x: width / 2, y: height / 2 } });
-    if (await card(page).isVisible()) name = await card(page).getByRole('heading').innerText();
-    else await button(page, 'Play').click();
+    await expect(card(page)).toBeHidden();
+    // The ring around it is gone. If there was none to see, a tree hides the animal or it has died.
+    if (before !== (await look(page))) {
+      const { width, height } = page.viewportSize() ?? { width: 0, height: 0 };
+      await map(page).click({ position: { x: width / 2, y: height / 2 } });
+      const [found] = await card(page).getByRole('heading').allInnerTexts();
+      if (found !== undefined && found === chosen) name = found;
+    }
+    // Then the next one has to do.
+    if (name === '') await button(page, 'Play').click();
   }
   expect(name).not.toBe('');
   await expect(page.getByRole('status')).toContainText(`Following ${name}`);
