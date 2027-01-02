@@ -19,8 +19,10 @@ import {
   brushCells,
   daylightAt,
   seasonAt,
+  type Brush,
   type BrushSize,
 } from '../sim/index.ts';
+import type { Sketch } from '../live/protocol.ts';
 import { outline } from './brush.ts';
 import { Wardrobe, isSnowy } from './dress.ts';
 import { CELL, limitCamera, toMap, type Camera, type Size } from './camera.ts';
@@ -65,12 +67,29 @@ const SHADOW_SHIFT = 0.45;
 const MARGIN = 52;
 /** Ticks between two looks at the snow and the leaves. */
 const DRESS_PAUSE = 10;
+/** The colors of a line around cells, and how many points wide they are. */
+type Strokes = readonly (readonly [color: string, points: number])[];
+const MARK: Strokes = [
+  [DARK, 5],
+  [LIGHT, 2],
+];
 /** Whatever is as small as a pixel of the art is left out from further away, in pixels of the device. */
 const DETAIL_ZOOM = 1;
 /** Fresh and old footprints. */
 const PRINTS = { snow: ['#8ea6b9', '#bccbd7'], sand: ['#bfa871', '#d3bf8c'] } as const;
 
 const NO_SHAKE = [0, 0] as const;
+
+/** What a stroke is going to be. All others are animals, which are only shown by where they go. */
+const SKETCH_COLORS: Partial<Record<Brush, string>> = {
+  meadow: '#8fc45a',
+  water: '#3f8fd0',
+  sand: '#ecce8e',
+  rock: '#a3a39b',
+  tree: '#2f6b3a',
+  bush: '#8a4a7c',
+  fire: '#e8622a',
+};
 
 /** Knows what a world looks like, and has it painted. Knows nothing about controls. */
 export class Renderer {
@@ -79,6 +98,8 @@ export class Renderer {
   selected = 0;
   /** Where a brush is, or a place that is shown. */
   readonly marks = new Map<'brush' | 'place', { at: number; size: BrushSize }>();
+  /** Strokes that nobody has agreed to yet. */
+  sketches: readonly Sketch[] = [];
   /** Without it, water, fire and rain are still and animals do not bob. */
   lively = true;
   /** Whether nights are left out. */
@@ -450,8 +471,14 @@ export class Renderer {
     turmoil.drawBolt(painter, lively);
     this.sky.draw(painter, width, height, ratio, this.lively ? beat : 0);
     if (!this.bare) {
+      for (const { brush, cells } of this.sketches) {
+        const color = SKETCH_COLORS[brush] ?? LIGHT;
+        this.easel.painter.cover(color, 0.55, this.boxesOf(cells, left, top, zoom));
+        this.drawOutline(cells, [[LIGHT, 1.5]], left, top, zoom, ratio);
+      }
       for (const { at, size } of this.marks.values()) {
-        this.drawMark(at, size, left, top, zoom, ratio);
+        const cells = brushCells(map, at, size);
+        this.drawOutline(cells, MARK, left, top, zoom, ratio);
       }
     }
     painter.finish();
@@ -535,19 +562,27 @@ export class Renderer {
     if (sky.dark > 0) this.drawGlow(bounds, beat);
   }
 
-  private drawMark(
-    at: number,
-    size: BrushSize,
+  /** The corners of cells lie on the same pixels as their neighbors, so that nothing shows through. */
+  private boxesOf(cells: readonly number[], left: number, top: number, zoom: number): Box[] {
+    const { width } = this.map;
+    const edge = (origin: number, cell: number) => Math.round(origin + cell * CELL * zoom);
+    return cells.map((at): Box => {
+      const [column, row] = [at % width, Math.floor(at / width)];
+      const [x, y] = [edge(left, column), edge(top, row)];
+      return [x, y, edge(left, column + 1) - x, edge(top, row + 1) - y];
+    });
+  }
+
+  private drawOutline(
+    cells: readonly number[],
+    strokes: Strokes,
     left: number,
     top: number,
     zoom: number,
     ratio: number,
   ): void {
-    const edges = outline(this.map, brushCells(this.map, at, size));
-    for (const [color, points] of [
-      [DARK, 5],
-      [LIGHT, 2],
-    ] as const) {
+    const edges = outline(this.map, cells);
+    for (const [color, points] of strokes) {
       const thickness = Math.max(1, Math.round(points * ratio));
       const start = (origin: number, cell: number) =>
         Math.round(origin + cell * CELL * zoom) - Math.floor(thickness / 2);

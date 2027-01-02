@@ -43,6 +43,8 @@ _Minik Dünya_ is Turkish for "tiny world".
   motion.
 - **Fast drawing with WebGL2**, and a simple view for devices where that does not work, without swaying trees
   and moving shadows, and with a glow around fires instead of real light. The map switches by itself if the graphics card is lost.
+- **Two kinds of worlds:** _My World_ is only yours and never uses the network. _Our World_ is a single one that
+  everybody shapes together, under a name that you choose. A log tells who did what, and a click leads there.
 - **Your worlds are saved** while you play, and can be downloaded as files or shared as links.
 - **Turkish and English,** on computers and phones, with the mouse, by touch or with the keyboard.
 
@@ -59,6 +61,27 @@ These three are photos from the cinema mode.
 | How the species have changed, and the settings                                           | On a phone                                                                                         |
 | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
 | ![The population chart next to the settings of nature on the islands](docs/chart-en.png) | <img src="docs/phone-en.png" width="220" alt="A narrow screen with a rabbit and what it is doing"> |
+
+## Our World
+
+![Rain over Our World: someone draws a lake that can be seen before it is there, next to the log of the visitors](docs/shared-en.png)
+
+One world for everybody, at [/#toplu](https://gorkemedizozpekmezci-del.github.io/minik-dunya/#toplu). You need a name, but no account. It goes on as long as someone is there, and
+rests when all have left.
+
+- **You can** draw on the land, put animals down or take them away, change the weather and call disasters. What you
+  draw can be seen at once, and becomes real when the server agrees. If not, a sentence tells why.
+- **Patience:** five strokes in a row, and then one every six seconds. The weather can change every 45 seconds. There
+  are five minutes between two disasters for all, and fifteen for each visitor. The brushes show how long it takes.
+- **Nobody can ruin it:** there is always enough water, woods and green land, and no visitor can take the last
+  animals of a species away.
+- **Undo** takes back your own last stroke for two minutes, but not a fire.
+- **Only for all together:** the speed is always the same, and there are no settings. You can freeze the picture, but not
+  the world.
+- **There is room for 100 visitors,** five from the same address. It runs on a free plan. If a day has used that up, the
+  world closes until midnight UTC, and _My World_ is still there.
+
+<img src="docs/entrance-en.png" width="480" alt="The first screen asks for a name, and whether to go to My World or Our World">
 
 ## Controls
 
@@ -85,8 +108,14 @@ Undo ends when a world is closed: strokes from before cannot be taken back after
 
 ## Privacy
 
-There is no account, no server and no tracking, and the app loads nothing from anywhere else. Worlds stay in
-your browser. A link holds its world in the part after `#`, which browsers do not send to the server.
+There is no account, no tracking and no advertising. The first screen uses no network, and neither does _My World_:
+those worlds stay in your browser. A link holds its world in the part after `#`, which browsers do not send to
+the server, and always opens in _My World_.
+
+_Our World_ needs a connection, and only begins when you choose it. Then others see the name that you wrote and
+what you do. Cloudflare carries the connection and sees your IP address, as any host does. The game does not
+save it: it only has it in memory for a while, to stop too many connections from one place. Your name stays next to what
+you did for a week, and then it only says "a visitor".
 
 ## Limits
 
@@ -116,21 +145,33 @@ You need Node.js 22.18 or later.
 | `npm test`                             | Unit and property tests                                      |
 | `npm run test:balance`                 | Do all species live on? `--seeds`, `--minutes`, `--disaster` |
 | `npm run test:e2e -- --project=chrome` | Tests the production build in a browser                      |
+| `npm run server`                       | The shared world on this computer, with nothing kept         |
+| `npm run test:load`                    | A hundred visitors and some attackers on that server         |
 | `npm run lint` / `npm run typecheck`   | Static checks; the engine may not use `Math.random`, dates   |
+
+To see the page with that server, start it with `VITE_WORLD_URL=ws://localhost:4175/world`. The owner of the real
+one can stop it, set it back to a safe point or delete the notes with `server/scripts/owner.ts`.
+
+`server` has packages of its own, which only its owner needs: `npm ci --ignore-scripts` in that folder, after the
+`npm install` above, and then
+`npm run check` builds the server without publishing it.
 
 The tests also run in `edge`, `firefox` and `webkit`. The last two have to be downloaded first, with
 `npx playwright install firefox webkit`.
 
-| Folder       | Content                                                                     |
-| ------------ | --------------------------------------------------------------------------- |
-| `src/sim`    | The engine: whole numbers only, no DOM, no chance, no clock                 |
-| `src/worlds` | The maps to start with                                                      |
-| `src/live`   | The worker that runs a world, and what it sends to the screen               |
-| `src/view`   | Pixel art, ground, camera and motion, painted with WebGL2 or a plain canvas |
-| `src/sound`  | All sounds, made by code, and what decides which of them are heard          |
-| `src/app`    | The controls around the map, and the worlds in the browser                  |
-| `src/share`  | Worlds as links and files, read strictly                                    |
-| `src/i18n`   | Turkish and English                                                         |
+| Folder         | Content                                                                     |
+| -------------- | --------------------------------------------------------------------------- |
+| `src/sim`      | The engine: whole numbers only, no DOM, no chance, no clock                 |
+| `src/worlds`   | The maps to start with                                                      |
+| `src/live`     | The worker that runs a world, and what it sends to the screen               |
+| `src/view`     | Pixel art, ground, camera and motion, painted with WebGL2 or a plain canvas |
+| `src/sound`    | All sounds, made by code, and what decides which of them are heard          |
+| `src/together` | What the server and the pages of a shared world have in common              |
+| `src/online`   | The worker that visits the shared world                                     |
+| `server`       | The shared world itself, for a Cloudflare Durable Object                    |
+| `src/app`      | The controls around the map, and the worlds in the browser                  |
+| `src/share`    | Worlds as links and files, read strictly                                    |
+| `src/i18n`     | Turkish and English                                                         |
 
 The same seed and the same map always give the same world, in every browser: the tests compare a fingerprint
 of the opening world. What a user does is an action between two ticks, so the same actions after the same

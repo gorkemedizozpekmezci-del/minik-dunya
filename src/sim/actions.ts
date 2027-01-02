@@ -52,7 +52,21 @@ export type Action =
   | { kind: 'disaster'; disaster: DisasterKind; at: number }
   /** Ends the disaster of now, whoever has called it. */
   | { kind: 'calm' }
-  | { kind: 'undo' };
+  | { kind: 'undo' }
+  | Mend;
+
+/**
+ * Takes back a stroke in a world that many look at. Those who came later do not know the strokes
+ * before, so all that changes is listed. Only the keeper of such a world makes one, see `together`.
+ */
+export interface Mend {
+  kind: 'mend';
+  /** What the ground of some cells becomes again. */
+  cells: readonly { at: number; kind: number; plants: number }[];
+  /** The ids of animals that go, and the animals that come back. */
+  taken: readonly number[];
+  returned: readonly Readonly<Animal>[];
+}
 
 export interface Intervention {
   /** The last tick before it. */
@@ -107,6 +121,7 @@ export function applyAction(world: World, action: Action): void {
     watchThaw(world);
   } else if (action.kind === 'settings') world.settings = limitSettings(action.settings);
   else if (action.kind === 'undo') undo(world);
+  else if (action.kind === 'mend') mend(world, action);
   else if (action.kind === 'calm') calmDisaster(world);
   else if (action.kind === 'disaster') callDisaster(world, action.disaster, action.at);
   else useBrush(world, action);
@@ -379,6 +394,34 @@ function takeBack(world: World, stroke: Stroke): boolean {
     done = true;
   }
   return done;
+}
+
+/** Nothing of the action itself is changed, because it may be used again after going back in time. */
+function mend(world: World, { cells, taken, returned }: Mend): void {
+  const possible = cells.filter(
+    ({ at, kind }) => isInside(world, at) && cell(world.terrain, at) !== kind,
+  );
+  if (possible.length > 0) {
+    changeGround(world, (change) => {
+      for (const { at, kind, plants } of possible) change(at, kind, canGrow(kind) ? plants : 0);
+    });
+  }
+  for (const id of taken) {
+    const animal = world.byId.get(id);
+    if (animal) takeAway(world, animal);
+  }
+  for (const before of returned) {
+    if (world.byId.size >= world.capacity) break;
+    if (before.id >= world.nextId || world.byId.has(before.id) || !isInside(world, before.at)) {
+      continue;
+    }
+    const animal = { ...before };
+    returnAnimal(world, animal);
+    if (!isInPlace(world, animal)) moveAside(world, animal);
+    // By now, there may be no place left where it can live.
+    if (!isInPlace(world, animal)) removeAnimal(world, animal);
+  }
+  world.animals = world.animals.filter((animal) => world.byId.get(animal.id) === animal);
 }
 
 /** Ends a disaster, and brings back the land that it has changed. The dead stay dead. */

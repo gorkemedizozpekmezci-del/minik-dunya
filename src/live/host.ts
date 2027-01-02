@@ -46,6 +46,9 @@ export class WorldHost {
       case 'save':
         if (this.world) this.send({ type: 'saved', world: takeSnapshot(this.world) }, []);
         break;
+      case 'lift':
+        // Here, everything happens as soon as it is painted.
+        break;
       case 'step':
         if (this.speed === 0) this.tick();
         break;

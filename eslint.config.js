@@ -10,7 +10,7 @@ const only = (allowed, message) => ({
 });
 
 export default defineConfig([
-  globalIgnores(['dist', 'coverage', 'test-results', 'playwright-report']),
+  globalIgnores(['**/dist', 'coverage', 'test-results', 'playwright-report', '**/.wrangler']),
   js.configs.recommended,
   {
     files: ['**/*.{ts,tsx}'],
@@ -43,6 +43,19 @@ export default defineConfig([
     files: ['src/sound/**/*.ts'],
     ignores: ['src/**/*.test.ts'],
     rules: only('\\./|\\.\\./(sim|view)/', 'The sounds know nothing about the controls.'),
+  },
+  {
+    files: ['src/together/**/*.ts'],
+    ignores: ['src/**/*.test.ts', 'src/together/testing.ts'],
+    rules: only('\\./|\\.\\./(sim|share)/|zod$', 'A shared world knows no screen and no network.'),
+  },
+  {
+    files: ['src/online/**/*.ts'],
+    ignores: ['src/**/*.test.ts'],
+    rules: only(
+      '\\./|\\.\\./(sim|live|together)/|zustand/vanilla$',
+      'A visit knows nothing about the controls.',
+    ),
   },
   {
     files: ['src/share/**/*.ts'],

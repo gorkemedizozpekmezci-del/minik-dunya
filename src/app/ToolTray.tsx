@@ -9,10 +9,12 @@ import {
   type GroundBrush,
   type Weather,
 } from '../sim/index.ts';
+import type { Patience } from '../online/patience.ts';
 import type { PlacedDisaster, ToolKind } from '../view/stage.ts';
 import { Button, PANEL } from './controls.tsx';
 import { AnimalIcon, GroundIcon } from './Drawing.tsx';
 import { Icon } from './icons.tsx';
+import { waitText } from './texts.ts';
 
 const SIZE_NAMES = {
   0: 'tools.small',
@@ -32,6 +34,8 @@ const GROUP_NAMES = Object.keys(GROUPS) as GroupName[];
 const GROUND = ['meadow', 'water', 'sand', 'rock'] as const satisfies readonly GroundBrush[];
 const PLANTS = ['tree', 'bush'] as const satisfies readonly GroundBrush[];
 
+const isPlaced = (tool: ToolKind) => tool === 'tornado' || tool === 'quake';
+
 interface ToolTrayProps {
   brush: ToolKind | null;
   size: BrushSize;
@@ -39,6 +43,8 @@ interface ToolTrayProps {
   /** The one of now. */
   disaster: DisasterKind | null;
   canUndo: boolean;
+  /** How long all have to wait, in a shared world. */
+  patience: Patience;
   /** With `null`, the brush is put away. */
   onBrush: (brush: ToolKind | null) => void;
   onSize: (size: BrushSize) => void;
@@ -49,7 +55,7 @@ interface ToolTrayProps {
 }
 
 export function ToolTray(props: ToolTrayProps) {
-  const { brush, size, weather, disaster, canUndo, onBrush, onSize, onUndo } = props;
+  const { brush, size, weather, disaster, canUndo, patience, onBrush, onSize, onUndo } = props;
   const { onWeather, onDisaster, onCalm } = props;
   const { t } = useI18n();
   const [group, setGroup] = useState<GroupName>('animals');
@@ -58,6 +64,7 @@ export function ToolTray(props: ToolTrayProps) {
       key={option}
       label={t(`brush.${option}`)}
       active={option === brush}
+      wait={option === 'fire' || isPlaced(option) ? patience.disaster : 0}
       onClick={() => {
         onBrush(option === brush ? null : option);
       }}
@@ -69,6 +76,7 @@ export function ToolTray(props: ToolTrayProps) {
     <Tool
       label={t(`weather.${option}`)}
       active={option === weather && disaster !== 'blizzard'}
+      wait={Math.max(patience.weather, option === 'drought' ? patience.disaster : 0)}
       onClick={() => {
         onWeather(option === weather && disaster !== 'blizzard' ? 'clear' : option);
       }}
@@ -80,6 +88,7 @@ export function ToolTray(props: ToolTrayProps) {
     <Tool
       label={t(`disaster.${option}`)}
       active={option === disaster}
+      wait={option === disaster ? patience.calm : patience.disaster}
       onClick={() => {
         if (option === disaster) onCalm();
         else onDisaster(option);
@@ -116,6 +125,11 @@ export function ToolTray(props: ToolTrayProps) {
       </>
     ),
   };
+  const { weather: sooner, disaster: later } = patience;
+  const waits = [
+    sooner > 0 && t('wait.weather', { time: waitText(t, sooner) }),
+    later > 0 && t('wait.disaster', { time: waitText(t, later) }),
+  ].filter(Boolean);
   return (
     <section
       aria-label={t('tools.label')}
@@ -123,11 +137,16 @@ export function ToolTray(props: ToolTrayProps) {
     >
       <p className="px-2 pt-0.5 text-center text-sm">
         {brush
-          ? t(brush === 'tornado' || brush === 'quake' ? 'tools.place' : 'tools.active', {
+          ? t(isPlaced(brush) ? 'tools.place' : 'tools.active', {
               brush: t(`brush.${brush}`),
             })
           : t('tools.hint')}
       </p>
+      {group === 'nature' && waits.length > 0 && (
+        <p id="tools-wait" className="px-2 text-center text-sm font-semibold">
+          {waits.join(' ')}
+        </p>
+      )}
       <div role="group" aria-label={t('tools.groups')} className="flex justify-center">
         {GROUP_NAMES.map((name) => (
           <Button
@@ -189,18 +208,21 @@ function Group({ label, children }: { label: string; children: ReactNode }) {
 interface ToolProps {
   label: string;
   active: boolean;
+  /** It can still be pressed, and then tells why nothing happens. */
+  wait?: number;
   onClick: () => void;
   children: ReactNode;
 }
 
-function Tool({ label, active, onClick, children }: ToolProps) {
+function Tool({ label, active, wait = 0, onClick, children }: ToolProps) {
   return (
     <Button
       aria-label={label}
       title={label}
       aria-pressed={active}
+      aria-describedby={wait > 0 ? 'tools-wait' : undefined}
       onClick={onClick}
-      className="max-[400px]:min-w-10 max-[400px]:px-1"
+      className={`${wait > 0 ? 'opacity-50' : ''} max-[400px]:min-w-10 max-[400px]:px-1`}
     >
       {children}
     </Button>

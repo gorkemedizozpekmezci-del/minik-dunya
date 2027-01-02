@@ -19,7 +19,8 @@ interface AnimalCardProps {
   ending: Ending | null;
   tracking: boolean;
   onTracking: (tracking: boolean) => void;
-  onName: (name: string) => void;
+  /** `null` if it cannot get another name. */
+  onName: ((name: string) => void) | null;
   onClose: () => void;
 }
 
@@ -50,7 +51,7 @@ export function AnimalCard({
           <h2 className={naming ? 'sr-only' : 'font-serif text-xl leading-tight font-semibold'}>
             {name}
           </h2>
-          {naming && (
+          {naming && onName && (
             <NameField
               label={t('card.name')}
               value={name}
@@ -69,7 +70,7 @@ export function AnimalCard({
               : t(flock ? 'card.young.flock' : 'card.young')}
           </p>
         </div>
-        {!naming && (
+        {!naming && onName && (
           <Button
             ref={editButton}
             aria-label={t('card.rename')}

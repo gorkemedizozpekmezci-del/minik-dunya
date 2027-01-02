@@ -49,3 +49,17 @@ export function useIdle(pause: number): boolean {
   }, [pause]);
   return idle;
 }
+
+/** The time in milliseconds since 1970, which is looked up again after each pause. */
+export function useNow(pause: number): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setNow(Date.now());
+    }, pause);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [pause]);
+  return now;
+}

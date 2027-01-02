@@ -1,6 +1,7 @@
 import { defineConfig } from '@playwright/test';
 
 const PORT = 4174;
+const WORLD_PORT = 4175;
 const onGitHub = Boolean(process.env['CI']);
 
 /**
@@ -29,9 +30,19 @@ export default defineConfig({
     // The engine of Safari, which itself only runs on Apple devices.
     { name: 'webkit', use: { browserName: 'webkit' } },
   ],
-  webServer: {
-    command: `npm run build && npm run preview -- --port ${PORT} --strictPort`,
-    port: PORT,
-    reuseExistingServer: false,
-  },
+  webServer: [
+    {
+      command: `npm run build && npm run preview -- --port ${PORT} --strictPort`,
+      port: PORT,
+      reuseExistingServer: false,
+      // No test ever gets to the real shared world.
+      env: { VITE_WORLD_URL: `ws://localhost:${WORLD_PORT}/world` },
+    },
+    {
+      command: 'npm run server',
+      port: WORLD_PORT,
+      reuseExistingServer: false,
+      env: { PORT: String(WORLD_PORT), ORIGINS: `http://localhost:${PORT}` },
+    },
+  ],
 });

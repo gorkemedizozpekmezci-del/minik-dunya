@@ -1,4 +1,3 @@
-import AxeBuilder from '@axe-core/playwright';
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { build } from 'vite';
@@ -18,24 +17,14 @@ import {
 } from '../src/sim/index.ts';
 import { newSave, toSaveData } from '../src/share/save.ts';
 import { readyWorld } from '../src/worlds/index.ts';
+import { button, expectFitting, expectReady, glance, map, open, openBrushes } from './helpers.ts';
 
-const map = (page: Page) => page.getByRole('application', { name: 'Map' });
 const card = (page: Page) => page.getByRole('region', { name: 'The animal you follow' });
-const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 
 const worlds = (page: Page) => page.getByRole('dialog', { name: 'Worlds' });
 /** A world in the list. */
 const saved = (page: Page, name: string) =>
   worlds(page).getByRole('listitem', { name, exact: true });
-
-/** Several browsers that start at the same time keep a small computer busy for a while. */
-const expectReady = (page: Page) =>
-  expect(page.getByText('Getting the world ready…')).toBeHidden({ timeout: 20_000 });
-
-async function open(page: Page): Promise<void> {
-  await page.goto('/');
-  await expectReady(page);
-}
 
 /**
  * A new world begins differently every time. This one is always the same and starts paused, so that a
@@ -47,12 +36,6 @@ async function openKnown(page: Page): Promise<void> {
   await expectReady(page);
   await button(page, 'Close the message').click();
 }
-
-/** What is on the map at this moment, without the controls. */
-const glance = async (page: Page) =>
-  (
-    await map(page).screenshot({ style: 'main > :not([role=application]) { visibility: hidden }' })
-  ).toString('base64');
 
 /** Who draws the map: `swift` with the graphics card, or `plain` without it. */
 const painter = (page: Page) => map(page).locator('canvas');
@@ -190,17 +173,6 @@ async function openSave(page: Page, world: World, setup: WorldSetup, tick: numbe
     buffer: Buffer.from(JSON.stringify(data)),
   });
   await expect(worlds(page)).toBeHidden();
-}
-
-/** Shows the brushes for the ground, for animals or for the weather. */
-async function openBrushes(
-  page: Page,
-  group: 'Ground' | 'Animals' | 'Forces of nature',
-): Promise<void> {
-  if (await page.getByRole('region', { name: 'Brushes' }).isHidden()) {
-    await button(page, 'Brushes').click();
-  }
-  await button(page, group).click();
 }
 
 /** How many there are of the species, in the order of the list. */
@@ -862,6 +834,8 @@ test('the chart shows the past, with the mouse and with the keyboard', async ({ 
 });
 
 test('the simple view shows the same map, and is remembered', async ({ page }) => {
+  // Many pictures are compared, which takes long where there is no graphics card.
+  test.slow();
   await openKnown(page);
   await needCard(page);
   await button(page, 'Settings').click();
@@ -1651,31 +1625,7 @@ for (const [name, viewport] of [
     await button(page, 'Follow the next animal').click();
     await button(page, 'Pause').click();
     await expect(page.getByLabel('Season and weather')).toBeVisible();
-    const check = async () => {
-      const { violations } = await new AxeBuilder({ page })
-        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'])
-        .analyze();
-      expect(violations).toEqual([]);
-      const outside = await page.evaluate(() =>
-        [
-          ...document.querySelectorAll(
-            'button, select, input, output, svg, h1, h2, h3, p, dl, dd, td, th, header > div',
-          ),
-        ]
-          .filter((element) => element.checkVisibility() && !element.matches('.sr-only'))
-          .filter((element) => {
-            const { left, right } = element.getBoundingClientRect();
-            return (
-              left < 0 ||
-              right > window.innerWidth ||
-              // The address of a link is longer than its field.
-              (!element.matches('input') && element.scrollWidth > element.clientWidth + 1)
-            );
-          })
-          .map((element) => element.outerHTML),
-      );
-      expect(outside).toEqual([]);
-    };
+    const check = () => expectFitting(page);
     const map = page.getByRole('application');
     for (const [
       language,

@@ -17,7 +17,10 @@ interface SkyPanelProps {
 export function SkyPanel({ season, night, weather, wind }: SkyPanelProps) {
   const { t } = useI18n();
   return (
-    <dl aria-label={t('sky.label')} className="flex h-6 items-center gap-1 text-sm sm:gap-1.5">
+    <dl
+      aria-label={t('sky.label')}
+      className="flex h-6 items-center max-[350px]:h-auto max-[350px]:flex-wrap gap-1 text-sm sm:gap-1.5"
+    >
       <Fact name="sky.season" text={t(`season.${season}`)} shown />
       <Fact name="sky.time" text={t(night ? 'sky.night' : 'sky.day')}>
         <Icon shape={night ? 'night' : 'day'} />

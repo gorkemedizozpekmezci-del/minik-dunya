@@ -9,6 +9,8 @@ const SHAPES = {
   world: 'M9 3 3 5.5V21l6-2.5 6 2.5 6-2.5V3l-6 2.5zM10 5.3l4 1.7v11.7l-4-1.7z',
   brush:
     'M19.8 3.2a2 2 0 0 0-2.8 0l-7.6 8.2 3.2 3.2 7.6-8a2.4 2.4 0 0 0-.4-3.4zM8.1 12.9a3.9 3.9 0 0 0-3.8 3.7c-.1 1.6-.9 2.6-2.3 3.2 1.4 1 3.2 1.4 5 1.2 2.7-.3 4.6-2.1 4.5-4.7z',
+  people:
+    'M8.500 4a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7zM2 20v-2.500C2 14.500 5 13 8.500 13s6.500 1.500 6.500 4.500V20zM16.500 5.500a3 3 0 0 1 0 6 4.800 4.800 0 0 0 .2-5.900zM17 20v-2.500c0-1.800-.7-3.200-1.900-4.300 3.700-.2 6.900 1 6.900 4V20z',
   minimap: 'M2 4h20v16H2zM4 6v12h16V6zM11 11h7v5h-7z',
   log: 'M5 3h13a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H5zM8 7v2h8V7zm0 4v2h8v-2zm0 4v2h5v-2z',
   undo: 'M9 4v4h5a6 6 0 0 1 0 12H7v-3h7a3 3 0 0 0 0-6H9v4L3 9.5z',
@@ -50,9 +52,13 @@ const SHAPES = {
   close: 'M6.2 4 12 9.8 17.8 4 20 6.2 14.2 12l5.8 5.8-2.2 2.2-5.8-5.8L6.2 20 4 17.8 9.8 12 4 6.2z',
 };
 
-export function Icon({ shape }: { shape: keyof typeof SHAPES }) {
+export function Icon({ shape, small = false }: { shape: keyof typeof SHAPES; small?: boolean }) {
   return (
-    <svg viewBox="0 0 24 24" className="size-5 fill-current" aria-hidden="true">
+    <svg
+      viewBox="0 0 24 24"
+      className={`${small ? 'size-4' : 'size-5'} fill-current`}
+      aria-hidden="true"
+    >
       <path d={SHAPES[shape]} />
     </svg>
   );

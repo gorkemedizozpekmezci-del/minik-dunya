@@ -1,0 +1,20 @@
+{
+  "name": "minik-dunya-server",
+  "version": "3.0.0",
+  "private": true,
+  "description": "The shared world of Minik Dünya, for Cloudflare.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "check": "wrangler deploy --dry-run --outdir dist",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "owner": "node scripts/owner.ts"
+  },
+  "devDependencies": {
+    "wrangler": "4.177.0"
+  },
+  "overrides": {
+    "ws": "8.23.4"
+  }
+}

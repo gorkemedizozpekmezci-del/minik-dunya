@@ -3,44 +3,27 @@ import { MAX_ENTRIES, startChronicle } from '../live/chronicle.ts';
 import { FIRST_INTERVAL, MAX_SAMPLES, startHistory } from '../live/history.ts';
 import type { Progress } from '../live/progress.ts';
 import {
-  ACTIVITIES,
   CAUSES,
   DISASTERS,
   ENGINE_VERSION,
-  FULL,
-  GENES,
   MAX_ANIMALS,
   MAX_TICK,
-  MOST,
   SEASONS,
   SPECIES,
   TERRAIN_KINDS,
   WEATHERS,
-  WIND_DIRECTIONS,
-  WIND_STRENGTHS,
   cellCount,
   countAnimals,
   createWorld,
   forSpecies,
   isSound,
   takeSnapshot,
-  type Animal,
-  type Genes,
-  type Snapshot,
   type Species,
   type WorldSetup,
 } from '../sim/index.ts';
-import { decodeBytes, encodeBytes } from './bytes.ts';
-import {
-  countsSchema,
-  failed,
-  seedSchema,
-  settingsSchema,
-  sizeSchema,
-  versionSchema,
-  wholeNumber,
-  type Reading,
-} from './schema.ts';
+import { encodeBytes } from './bytes.ts';
+import { countsSchema, failed, versionSchema, wholeNumber, type Reading } from './schema.ts';
+import { bytes, id, place, species, time, toWorldData, worldSchema } from './snapshot.ts';
 import { MAX_ANIMAL_NAME, MAX_WORLD_NAME, cleanName } from './text.ts';
 import { V1, upgradeSave } from './v1.ts';
 
@@ -76,83 +59,11 @@ export function newSave(name: string, setup: WorldSetup): Save {
   };
 }
 
-const bytes = z.string().max(56_000).transform(decodeBytes).pipe(z.instanceof(Uint8Array));
 const name = (max: number) =>
   z
     .string()
     .max(1000)
     .transform((text) => cleanName(text, max));
-
-const id = wholeNumber(0, MAX_TICK);
-const place = wholeNumber(0, cellCount('giant') - 1);
-const time = wholeNumber(0, MAX_TICK * 2);
-const need = wholeNumber(0, FULL);
-const species = z.enum(SPECIES);
-const gene = (name: keyof Genes) => wholeNumber(0, GENES[name] - 1);
-
-const animalSchema = z.strictObject({
-  id,
-  species,
-  mother: id,
-  generation: wholeNumber(1, MAX_TICK),
-  young: id,
-  shade: gene('shade'),
-  pattern: gene('pattern'),
-  build: gene('build'),
-  age: time,
-  from: place,
-  at: place,
-  since: time,
-  until: time,
-  activity: z.enum(ACTIVITIES),
-  facing: z.literal([1, -1]),
-  food: need,
-  water: need,
-  rest: need,
-  other: id,
-  destination: place,
-  breedsAt: time,
-  huntEnds: time,
-  huntsAt: time,
-}) satisfies z.ZodType<Animal>;
-
-const worldSchema = z.strictObject({
-  seed: seedSchema,
-  size: sizeSchema,
-  settings: settingsSchema,
-  tick: time,
-  terrain: bytes,
-  plants: bytes,
-  dug: bytes,
-  ice: bytes,
-  fire: bytes,
-  embers: bytes,
-  animals: z.array(animalSchema).max(MAX_ANIMALS),
-  nextId: id,
-  missingSince: z.strictObject(forSpecies(() => wholeNumber(-1, MAX_TICK))),
-  weather: z.enum(WEATHERS),
-  weatherEnds: time,
-  windDirection: wholeNumber(0, WIND_DIRECTIONS - 1),
-  windStrength: wholeNumber(0, WIND_STRENGTHS - 1),
-  moisture: wholeNumber(0, MOST),
-  snow: wholeNumber(0, MOST),
-  blaze: z.strictObject({ at: place, burnt: time }).nullable(),
-  disaster: z
-    .strictObject({
-      kind: z.enum(DISASTERS),
-      at: place,
-      since: time,
-      until: time,
-      mark: place,
-      marked: time,
-      passed: time,
-      count: time,
-    })
-    .nullable(),
-  quietUntil: time,
-  flood: bytes,
-  cracks: bytes,
-}) satisfies z.ZodType<Snapshot>;
 
 const count = wholeNumber(0, MAX_TICK);
 const noteSchema = z.discriminatedUnion('kind', [
@@ -206,7 +117,6 @@ const saveSchema = z.strictObject({
 export type SaveData = z.input<typeof saveSchema>;
 
 export function toSaveData({ name: worldName, start, names, world, ...rest }: Save): SaveData {
-  const { terrain, plants, dug, ice, fire, embers, flood, cracks, animals, ...values } = world;
   return {
     format: FORMAT,
     version: VERSION,
@@ -214,18 +124,7 @@ export function toSaveData({ name: worldName, start, names, world, ...rest }: Sa
     name: worldName,
     start: { terrain: encodeBytes(start.terrain), animals: start.animals },
     names: [...names],
-    world: {
-      ...values,
-      terrain: encodeBytes(terrain),
-      plants: encodeBytes(plants),
-      dug: encodeBytes(dug),
-      ice: encodeBytes(ice),
-      fire: encodeBytes(fire),
-      embers: encodeBytes(embers),
-      flood: encodeBytes(flood),
-      cracks: encodeBytes(cracks),
-      animals: [...animals],
-    },
+    world: toWorldData(world),
     chronicle: {
       entries: [...rest.chronicle.entries],
       firstborn: [...rest.chronicle.firstborn],

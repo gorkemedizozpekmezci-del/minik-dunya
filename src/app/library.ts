@@ -69,6 +69,8 @@ export class Library {
   private storage: Storage | null = null;
   private source: { of: LibraryState['current']; world: Source } | null = null;
   private release: Release = () => undefined;
+  /** A world that could not be saved while the user is somewhere else. */
+  private parked: Save | null = null;
   private kept = false;
   private queue: Promise<unknown> = Promise.resolve();
 
@@ -77,22 +79,31 @@ export class Library {
     private readonly lock: typeof lockWorld = lockWorld,
   ) {}
 
-  /** Opens the world of a link or the last one, or starts a first one. */
+  /** Opens the world of a link or the last one, or starts a first one. Also after `close`. */
   start(hash: string, first: () => [string, WorldSetup], shared: string): Promise<void> {
     return this.enqueue(async () => {
       let notice: Notice | null = null;
-      try {
-        this.storage = await this.open();
-      } catch {
-        notice = { text: 'notice.unavailable', error: true };
+      if (!this.storage) {
+        try {
+          this.storage = await this.open();
+        } catch {
+          notice = { text: 'notice.unavailable', error: true };
+        }
+        notice ??= await this.copyPrevious();
       }
-      notice ??= await this.copyPrevious();
+      const { parked } = this;
+      this.parked = null;
       const link = await readLink(hash);
       if (link?.ok && (await this.add(newSave(shared, link.value.setup), false))) {
         this.tell(notice?.error ? notice : sharedNotice(link.value));
         return;
       }
       if (link) notice = link.ok ? this.state.notice : problemNotice(link.problem);
+      if (parked) {
+        await this.show(null, parked, () => undefined, true);
+        this.tell(notice);
+        return;
+      }
       const items = await this.refresh();
       if (!notice?.error && items[0]?.save === null)
         notice = { text: 'notice.unreadable', error: true };
@@ -111,6 +122,19 @@ export class Library {
       // The user can play even if there is no room to save the world.
       if (!(await this.add(save, false))) await this.show(null, save, () => undefined, false);
       this.tell(notice ?? this.state.notice);
+    });
+  }
+
+  /** Saves the world on the screen and leaves it. `start` comes back to it. */
+  close(): Promise<void> {
+    return this.enqueue(async () => {
+      if (!this.state.current) return;
+      this.kept = true;
+      const save = await this.capture();
+      if (!(await this.persist())) this.parked = save;
+      this.release();
+      this.release = () => undefined;
+      this.store.setState({ current: null, name: '', names: new Map(), notice: null });
     });
   }
 
@@ -223,7 +247,9 @@ export class Library {
   }
 
   save(): Promise<void> {
-    return this.enqueue(() => this.persist());
+    return this.enqueue(async () => {
+      await this.persist();
+    });
   }
 
   /** Brings the list up to date. */
@@ -356,25 +382,30 @@ export class Library {
     return source.world.touched || isPlayed(await source.world.save());
   }
 
-  private async persist(leaving = false): Promise<void> {
+  /** Tells whether the browser has the world as it is now. */
+  private async persist(leaving = false): Promise<boolean> {
     const { storage, state, source } = this;
     const id = state.current?.id ?? null;
-    if (id === null || !storage || source?.of !== state.current) return;
+    if (id === null || !storage) return false;
+    // Without a source, or if it has failed, it is still as it was opened.
+    if (source?.of !== state.current) return true;
     const progress = await source.world.save();
-    if (!progress || !state.current) return;
+    if (!progress || !state.current) return true;
     this.kept ||= source.world.touched || isPlayed(progress);
     try {
       if (leaving && !this.kept) {
         // It was only looked at.
         await storage.remove(id);
-        return;
+        return true;
       }
       const { name, names } = this.state;
       const save = { ...state.current.save, ...progress, name, names };
       await storage.put({ id, savedAt: Date.now(), kept: this.kept, data: toSaveData(save) });
       if (this.state.notice?.text === 'notice.unsaved') this.tell(null);
+      return true;
     } catch {
       this.tell({ text: 'notice.unsaved', error: true });
+      return false;
     }
   }
 

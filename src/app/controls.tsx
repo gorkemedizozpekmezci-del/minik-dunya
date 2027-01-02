@@ -22,7 +22,8 @@ export const PANEL = 'rounded-xl border border-line bg-paper shadow-md';
 
 interface ToolbarProps {
   paused: boolean;
-  speed: PlaySpeed;
+  /** `null` if there is only one. Then a pause is only one of the picture. */
+  speed: PlaySpeed | null;
   onPause: () => void;
   onSpeed: (speed: PlaySpeed) => void;
   onZoom: (direction: 1 | -1) => void;
@@ -48,21 +49,35 @@ export function Toolbar({ paused, speed, onPause, onSpeed, onZoom, onNeighbor }:
       aria-label={t('controls.label')}
       className={`pointer-events-auto flex max-w-full items-center p-1 ${PANEL}`}
     >
-      {icon(paused ? 'play' : 'pause', t(paused ? 'controls.play' : 'controls.pause'), onPause)}
-      <div role="group" aria-label={t('controls.speed')} className="flex">
-        {SPEEDS.map((option) => (
-          <Button
-            key={option}
-            aria-pressed={option === speed}
-            onClick={() => {
-              onSpeed(option);
-            }}
-            className="max-[400px]:min-w-9 max-[400px]:px-0"
-          >
-            {option}×
-          </Button>
-        ))}
-      </div>
+      {icon(
+        paused ? 'play' : 'pause',
+        t(
+          speed
+            ? paused
+              ? 'controls.play'
+              : 'controls.pause'
+            : paused
+              ? 'controls.unfreeze'
+              : 'controls.freeze',
+        ),
+        onPause,
+      )}
+      {speed && (
+        <div role="group" aria-label={t('controls.speed')} className="flex">
+          {SPEEDS.map((option) => (
+            <Button
+              key={option}
+              aria-pressed={option === speed}
+              onClick={() => {
+                onSpeed(option);
+              }}
+              className="max-[400px]:min-w-9 max-[400px]:px-0"
+            >
+              {option}×
+            </Button>
+          ))}
+        </div>
+      )}
       {divider}
       {icon(
         'minus',
