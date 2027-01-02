@@ -152,7 +152,8 @@ You need Node.js 22.18 or later.
 To see the page with that server, start it with `VITE_WORLD_URL=ws://localhost:4175/world`. The owner of the real
 one can stop it, set it back to a safe point or delete the notes with `server/scripts/owner.ts`.
 
-`server` has packages of its own, which only its owner needs: `npm ci --ignore-scripts` in that folder, and then
+`server` has packages of its own, which only its owner needs: `npm ci --ignore-scripts` in that folder, after the
+`npm install` above, and then
 `npm run check` builds the server without publishing it.
 
 The tests also run in `edge`, `firefox` and `webkit`. The last two have to be downloaded first, with

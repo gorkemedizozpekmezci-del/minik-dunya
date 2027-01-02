@@ -18,6 +18,8 @@ export interface Place {
   mode: Mode | null;
   /** Whether the user came for the shared world. */
   isInvited: boolean;
+  /** How many invitations there were. Another one can come while the last one is being closed. */
+  invitations: number;
 }
 
 /** The end of an address that invites to the shared world. */
@@ -33,6 +35,7 @@ export const place = createStore<Place>(() => ({
   name: cleanName(loadChoice('name') ?? '', MAX_PLAYER_NAME),
   mode: null,
   isInvited: false,
+  invitations: 0,
 }));
 
 function keep(name: string, mode: Mode): void {
@@ -71,10 +74,11 @@ export function enterShared(name: string): Promise<void> {
  * asked again: nobody should be seen by others, or use the network, because of a link.
  */
 export function followAddress(hash: string): void {
-  const { name, mode } = place.getState();
+  const { name, mode, invitations } = place.getState();
   const last = mode ?? loadMode();
   if (isLink(hash)) void enterOwn(name, hash);
   else if (last === 'shared' && name !== '') void enterShared(name);
-  else if (hash === INVITATION) place.setState({ isInvited: true });
-  else if (last === 'own' && mode === null) void enterOwn(name);
+  else if (hash === INVITATION) {
+    place.setState({ isInvited: true, invitations: invitations + 1 });
+  } else if (last === 'own' && mode === null) void enterOwn(name);
 }

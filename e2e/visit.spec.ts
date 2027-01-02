@@ -493,6 +493,19 @@ test('an invitation can be turned down, and comes again', async ({ page }) => {
     await button(page, 'Close').click();
     await expect(dialog).toBeHidden();
   }
+  // Also at the very moment when it closes.
+  for (let time = 0; time < 5; time++) {
+    await page.evaluate(() => {
+      document.querySelector<HTMLDialogElement>('dialog[open]')?.close();
+      window.location.hash = '#toplu';
+    });
+    await expect(dialog).toBeVisible();
+    await page.waitForTimeout(200);
+    await expect(dialog).toBeVisible();
+  }
+  await expect(nameField(page)).toBeFocused();
+  await button(page, 'Close').click();
+  await expect(dialog).toBeHidden();
   await expect(button(page, 'Worlds')).toBeVisible();
   expect(await server(page, 'count')).toBe(0);
 });

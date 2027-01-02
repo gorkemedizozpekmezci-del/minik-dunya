@@ -83,9 +83,10 @@ export function WorldView({ isShared, onLanguage }: WorldViewProps) {
     placeDialog.current?.showModal();
   };
   const isInvited = useStore(place, (place) => place.isInvited);
+  const invitations = useStore(place, (place) => place.invitations);
   useEffect(() => {
     if (isInvited && !placeDialog.current?.open) placeDialog.current?.showModal();
-  }, [isInvited]);
+  }, [isInvited, invitations]);
   const current = useStore(library.store, (library) => library.current);
   const names = useStore(library.store, (library) => library.names);
   const ownName = useStore(library.store, (library) => library.name);

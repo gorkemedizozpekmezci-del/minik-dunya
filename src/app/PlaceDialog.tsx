@@ -21,9 +21,9 @@ export function PlaceDialog({ ref, opened, problem, name }: PlaceDialogProps) {
       ref={ref}
       aria-labelledby="place-title"
       className={DIALOG}
-      onClose={() => {
-        // The next invitation should open it again.
-        place.setState({ isInvited: false });
+      onClose={(event) => {
+        // The browser tells this a little later, and then there may be a new invitation already.
+        if (!event.currentTarget.open) place.setState({ isInvited: false });
       }}
     >
       <h2 id="place-title" className="mb-3 font-serif text-2xl font-semibold">
