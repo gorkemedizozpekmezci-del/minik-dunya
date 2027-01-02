@@ -4,14 +4,15 @@ import { useI18n } from '../i18n/useI18n.ts';
 import { writeLink } from '../share/link.ts';
 import { MAX_FILE, toSaveData, type Save } from '../share/save.ts';
 import { MAX_WORLD_NAME } from '../share/text.ts';
-import { NEW_WORLDS, readyWorld, type NewWorldId } from '../worlds/index.ts';
+import { NEW_WORLDS, readyWorld } from '../worlds/index.ts';
 import { Button, DIALOG } from './controls.tsx';
 import { MapPreview } from './Drawing.tsx';
 import { saveFile } from './files.ts';
 import { Icon } from './icons.tsx';
 import { library, type Item } from './library.ts';
 import { NameField } from './NameField.tsx';
-import { NoticeBar } from './NoticeBar.tsx';
+import { newWorld } from './newWorld.ts';
+import { LibraryNotice } from './NoticeBar.tsx';
 import { whenText } from './texts.ts';
 
 interface WorldsDialogProps {
@@ -20,17 +21,16 @@ interface WorldsDialogProps {
   seen: boolean;
   /** Another world is on the screen now. */
   onSwitch: () => void;
+  /** The user wants to go elsewhere, or to have another name. */
+  onPlace: () => void;
 }
-
-/** A new world on the same map is another story every time. */
-export const newWorld = (id: NewWorldId) => readyWorld(id, Math.floor(Math.random() * 2 ** 32));
 
 function download({ name, ...save }: Save): void {
   const data = JSON.stringify(toSaveData({ name, ...save }));
   saveFile(new Blob([data], { type: 'application/json' }), name, 'minik-dunya.json');
 }
 
-export function WorldsDialog({ ref, seen, onSwitch }: WorldsDialogProps) {
+export function WorldsDialog({ ref, seen, onSwitch, onPlace }: WorldsDialogProps) {
   const { t } = useI18n();
   const items = useStore(library.store, (state) => state.items);
   const current = useStore(library.store, (state) => state.current);
@@ -57,7 +57,11 @@ export function WorldsDialog({ ref, seen, onSwitch }: WorldsDialogProps) {
       <h2 id="worlds-title" className="font-serif text-2xl font-semibold">
         {t('worlds.title')}
       </h2>
-      {notice && <NoticeBar notice={notice} className="mt-2" />}
+      {notice && <LibraryNotice notice={notice} className="mt-2" />}
+      <Button onClick={onPlace} className="mt-3 gap-2 border border-field px-3 text-sm">
+        <Icon shape="people" />
+        {t('place.open')}
+      </Button>
       <h3 className="mt-3 font-serif text-lg font-semibold">{t('worlds.mine')}</h3>
       <p className="text-sm">{t('worlds.mine.body')}</p>
       <ul className="mt-2 space-y-2">

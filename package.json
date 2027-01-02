@@ -1,6 +1,6 @@
 {
   "name": "minik-dunya",
-  "version": "2.1.0",
+  "version": "3.0.0",
   "private": true,
   "description": "A little piece of nature that lives in your browser.",
   "license": "MIT",
@@ -18,6 +18,8 @@
     "format:check": "prettier --check .",
     "test": "vitest run",
     "test:watch": "vitest",
+    "server": "node --experimental-transform-types --no-warnings server/local/main.ts",
+    "test:load": "node --experimental-transform-types --no-warnings server/local/load.ts",
     "test:coverage": "vitest run --coverage --exclude=**/*.long.test.ts",
     "test:balance": "node scripts/check-balance.ts",
     "test:e2e": "playwright test"

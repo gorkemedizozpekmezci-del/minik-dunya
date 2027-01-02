@@ -10,7 +10,7 @@ export function Population({ counts }: { counts: Record<Species, number> }) {
   return (
     <dl
       aria-label={t('counts.label')}
-      className={`pointer-events-auto grid w-fit max-w-full grid-cols-[repeat(7,auto)] gap-x-[3px] px-1 py-1 max-sm:text-xs sm:flex sm:flex-wrap sm:gap-x-3 sm:px-2 sm:text-sm ${PANEL}`}
+      className={`pointer-events-auto grid w-fit max-w-full grid-cols-[repeat(7,auto)] max-[350px]:grid-cols-[repeat(6,auto)] gap-x-[3px] px-1 py-1 max-sm:text-xs sm:flex sm:flex-wrap sm:gap-x-3 sm:px-2 sm:text-sm ${PANEL}`}
     >
       {LIVINGS.flatMap((group, index) =>
         LIVING[group].map((species, place) => (

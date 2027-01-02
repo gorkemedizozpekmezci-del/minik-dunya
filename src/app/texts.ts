@@ -8,7 +8,10 @@ import {
   Terrain,
   seasonAt,
   type Species,
+  type Brush,
 } from '../sim/index.ts';
+import type { No } from '../online/protocol.ts';
+import type { VisitorNote } from '../together/notes.ts';
 import type { Ending, StageState } from '../view/stage.ts';
 import type { NameOf } from './names.ts';
 
@@ -174,6 +177,8 @@ export function noteText(t: I18n['t'], nameOf: NameOf, note: Note): string {
   }
 }
 
+const isSpecies = (brush: Brush): brush is Species => brush in TRAITS;
+
 const GROUNDS: Readonly<Record<number, MessageKey>> = {
   [Terrain.meadow]: 'brush.meadow',
   [Terrain.water]: 'brush.water',
@@ -184,6 +189,39 @@ const GROUNDS: Readonly<Record<number, MessageKey>> = {
   [Terrain.burnt]: 'ground.burnt',
   [Terrain.fallen]: 'ground.fallen',
 };
+
+/** What a visitor has done. Names are forgotten after a week, and then it was just someone. */
+export function visitorText(t: I18n['t'], { name: known, doing }: VisitorNote): string {
+  const name = known || t('visitors.someone');
+  if (doing.kind === 'weather') return t(`visitors.${doing.weather}`, { name });
+  if (doing.kind === 'disaster') return t(`visitors.${doing.disaster}`, { name });
+  if (doing.kind === 'calm') return t('visitors.calm', { name });
+  const { brush, count } = doing;
+  if (brush === 'remove') {
+    return t(count === 1 ? 'visitors.remove.one' : 'visitors.remove', { name, count });
+  }
+  if (!isSpecies(brush)) return t(`visitors.${brush}`, { name });
+  return t('visitors.animals', {
+    name,
+    count,
+    animal: t(count === 1 ? `one.${brush}` : `many.${brush}`),
+  });
+}
+
+/** A short time to wait: longer ones do not have to be exact. */
+export function waitText(t: I18n['t'], seconds: number): string {
+  return seconds >= 90
+    ? t('wait.minutes', { count: Math.ceil(seconds / 60) })
+    : t('wait.seconds', { count: seconds });
+}
+
+/** Why something did not happen, and how long to wait if that helps. */
+export function refusalText(t: I18n['t'], { reason, wait }: { reason: No; wait: number }): string {
+  const why = t(`refused.${reason}`);
+  if (wait === 0) return why;
+  const isLong = wait >= 90;
+  return `${why} ${t(isLong ? 'refused.minutes' : 'refused.seconds', { count: isLong ? Math.ceil(wait / 60) : wait })}`;
+}
 
 /** Where the brush is, for those who cannot see it. */
 export function cursorText(

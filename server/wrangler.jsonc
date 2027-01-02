@@ -1,0 +1,14 @@
+{
+  // The shared world, on the free plan of Cloudflare. Nothing in here is a secret.
+  "name": "toplu",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-17",
+  "workers_dev": true,
+  "preview_urls": false,
+  "send_metrics": false,
+  // No log of requests: they would contain the addresses of visitors.
+  "observability": { "enabled": false },
+  "vars": { "ALLOWED_ORIGINS": "https://gorkemedizozpekmezci-del.github.io" },
+  "durable_objects": { "bindings": [{ "name": "WORLD", "class_name": "SharedWorld" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SharedWorld"] }],
+}

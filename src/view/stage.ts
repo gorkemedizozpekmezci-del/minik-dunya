@@ -2,7 +2,7 @@ import { Chronicle, type Entry } from '../live/chronicle.ts';
 import { advanceClock } from '../live/clock.ts';
 import { record, startHistory, type HistoryState } from '../live/history.ts';
 import type { Progress } from '../live/progress.ts';
-import type { FromWorker, Speed, ToWorker } from '../live/protocol.ts';
+import type { Engine, FromWorker, Speed, ToWorker } from '../live/protocol.ts';
 import {
   canUndo,
   countSpecies,
@@ -159,11 +159,8 @@ const groundAt = (renderer: Renderer, at: number) => ({
   flooded: renderer.isFlooded(at),
 });
 
-/** Runs a world in a worker, shows it on the page and lets the user move around in it. */
+/** Shows a world on the page while it runs, and lets the user move around in it. */
 export class Stage {
-  private readonly worker = new Worker(new URL('../live/world.worker.ts', import.meta.url), {
-    type: 'module',
-  });
   private readonly end = new AbortController();
   private renderer: Renderer | undefined;
   private state: StageState;
@@ -196,8 +193,9 @@ export class Stage {
   private readonly held = new Set<string>();
   /** Seconds that were shown, without the pauses. The same at every speed. */
   private beat = 0;
-  private readonly chronicle: Chronicle;
-  private history: HistoryState;
+  /** In a world of many, it begins when one comes. */
+  private chronicle: Chronicle | undefined;
+  private history: HistoryState | undefined;
   /** Those who wait for a snapshot. */
   private waiting: ((world: Snapshot | null) => void)[] = [];
   private tool: Tool | null = null;
@@ -212,36 +210,35 @@ export class Stage {
 
   constructor(
     private readonly host: HTMLElement,
-    { world, chronicle, history }: Progress,
+    private readonly engine: Engine,
+    /** How far the world has come, or `null` if only others know. */
+    progress: Progress | null,
     private simple: boolean,
     private readonly report: (state: StageState) => void,
   ) {
-    this.chronicle = new Chronicle(chronicle);
-    this.history = history;
-    this.state = { ...INITIAL_STATE, settings: world.settings, history };
+    this.state = INITIAL_STATE;
+    if (progress) {
+      const { world, chronicle, history } = progress;
+      this.chronicle = new Chronicle(chronicle);
+      this.history = history;
+      this.state = { ...INITIAL_STATE, settings: world.settings, history };
+    }
     // The world and the drawings get ready at the same time.
     let early: FromWorker[] | undefined = [];
-    this.worker.onmessage = ({ data }: MessageEvent<FromWorker>) => {
-      if (early) early.push(data);
-      else this.receive(data);
-    };
-    prepareSprites().then(
-      () => {
-        if (this.end.signal.aborted) return;
-        const first = early ?? [];
-        early = undefined;
-        for (const data of first) this.receive(data);
-      },
-      () => {
-        this.update({ status: 'failed' });
-        this.answer(null);
-      },
-    );
-    this.worker.onerror = () => {
+    const fail = () => {
       this.update({ status: 'failed' });
       this.answer(null);
     };
-    this.send({ type: 'start', world });
+    engine.listen((data) => {
+      if (early) early.push(data);
+      else this.receive(data);
+    }, fail);
+    prepareSprites().then(() => {
+      if (this.end.signal.aborted) return;
+      const first = early ?? [];
+      early = undefined;
+      for (const data of first) this.receive(data);
+    }, fail);
     this.listen();
     this.request = requestAnimationFrame(this.loop);
   }
@@ -249,7 +246,7 @@ export class Stage {
   dispose(): void {
     cancelAnimationFrame(this.request);
     this.end.abort();
-    this.worker.terminate();
+    this.engine.stop();
     this.renderer?.dispose();
     this.answer(null);
   }
@@ -261,7 +258,8 @@ export class Stage {
       this.waiting.push(resolve);
       this.send({ type: 'save' });
     });
-    return world && { world, chronicle: this.chronicle.save(), history: this.history };
+    const { chronicle, history } = this;
+    return world && chronicle && history ? { world, chronicle: chronicle.save(), history } : null;
   }
 
   private answer(world: Snapshot | null): void {
@@ -454,6 +452,7 @@ export class Stage {
 
   private endLine(): void {
     this.flush();
+    if (this.line) this.send({ type: 'lift' });
     this.line = undefined;
   }
 
@@ -515,7 +514,7 @@ export class Stage {
 
   private send(message: ToWorker, transfer: Transferable[] = []): void {
     if (message.type === 'act') this.touched = true;
-    this.worker.postMessage(message, { transfer });
+    this.engine.send(message, transfer);
   }
 
   private update(changes: Partial<StageState>): void {
@@ -525,6 +524,7 @@ export class Stage {
 
   private receive(data: FromWorker): void {
     if (data.type === 'world') {
+      this.renderer?.dispose();
       const map = { width: data.width, height: data.height };
       this.renderer = new Renderer(this.host, map, data.looks, this.simple, () => {
         this.stale = true;
@@ -543,13 +543,20 @@ export class Stage {
       return;
     }
     if (!this.renderer) return;
+    if (data.type === 'sketches') {
+      this.renderer.sketches = data.sketches;
+      this.stale = true;
+      return;
+    }
     const used = this.renderer.setFrame(data.frame);
     if (used) this.send({ type: 'recycle', frame: used }, [used.buffer]);
     this.stale = true;
     this.moved = true;
     const { chosen, ending } = this.state;
     const counts = countSpecies(data.frame);
-    this.history = record(this.history, this.renderer.tick, counts);
+    if (this.history) this.history = record(this.history, this.renderer.tick, counts);
+    // Nobody here knows what has happened before.
+    this.chronicle ??= new Chronicle({ entries: [], firstborn: SPECIES, most: counts });
     if (data.events.length > 0) {
       const followed = chosen && !ending ? chosen.id : 0;
       this.chronicle.add(this.renderer.tick, data.events, counts, followed);
@@ -579,8 +586,8 @@ export class Stage {
       wind: frameWind(frame),
       disaster: disaster && { kind: disaster.kind, at: disaster.at },
       canUndo: canUndo(frame),
-      entries: this.chronicle.entries,
-      history: this.history,
+      ...(this.chronicle && { entries: this.chronicle.entries }),
+      ...(this.history && { history: this.history }),
       ...(current && { chosen: current, other: this.findOther(current) }),
       ...(cursor &&
         ground &&

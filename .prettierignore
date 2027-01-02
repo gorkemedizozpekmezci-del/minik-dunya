@@ -3,6 +3,7 @@ coverage
 package-lock.json
 test-results
 playwright-report
+.wrangler
 public/licenses
 src/share/v1/*.json
 src/share/v2/*.json

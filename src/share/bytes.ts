@@ -1,16 +1,21 @@
 /** Safe in links and files. Each character stands for six bits. */
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+const CODES = new TextEncoder().encode(ALPHABET);
 const VALUES = new Map(Array.from(ALPHABET, (character, value) => [character, value]));
 
 export function encodeBytes(bytes: Uint8Array): string {
-  let code = '';
-  for (let at = 0; at < bytes.length; at += 3) {
-    const [first = 0, second = 0, third = 0] = bytes.subarray(at, at + 3);
-    const bits = (first << 16) | (second << 8) | third;
-    const characters = Math.min(4, bytes.length - at + 1);
-    for (let i = 0; i < characters; i++) code += ALPHABET.charAt((bits >> (18 - i * 6)) & 63);
+  const { length } = bytes;
+  const codes = new Uint8Array(Math.ceil((length * 4) / 3));
+  let next = 0;
+  for (let at = 0; at < length; at += 3) {
+    // Beyond the end there is nothing, and nothing is written there either.
+    const bits = ((bytes[at] as number) << 16) | ((bytes[at + 1] ?? 0) << 8) | (bytes[at + 2] ?? 0);
+    codes[next++] = CODES[bits >> 18] as number;
+    codes[next++] = CODES[(bits >> 12) & 63] as number;
+    codes[next++] = CODES[(bits >> 6) & 63] as number;
+    codes[next++] = CODES[bits & 63] as number;
   }
-  return code;
+  return new TextDecoder().decode(codes);
 }
 
 /** The bytes, or `null` if this is no such code. */

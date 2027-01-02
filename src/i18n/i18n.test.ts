@@ -20,6 +20,20 @@ describe('messages', () => {
   });
 });
 
+describe('how long ago something was', () => {
+  it('is told in the largest unit that fits', () => {
+    const [tr, en] = [createI18n('tr'), createI18n('en')];
+    const minute = 60_000;
+    // The clock of the other one may be a little ahead.
+    for (const time of [-5000, 0, 59_000])
+      expect([tr.ago(time), en.ago(time)]).toEqual(['şimdi', 'now']);
+    expect(tr.ago(3 * minute)).toBe('3 dakika önce');
+    expect(en.ago(119 * minute)).toBe('1 hour ago');
+    expect(tr.ago(30 * 60 * minute)).toBe('dün');
+    expect(en.ago(9 * 24 * 60 * minute)).toBe('9 days ago');
+  });
+});
+
 describe('detectLanguage', () => {
   it('uses Turkish for Turkish browsers and English for everyone else', () => {
     expect(detectLanguage(['tr-TR', 'en'])).toBe('tr');

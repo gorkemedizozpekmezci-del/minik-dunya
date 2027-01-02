@@ -39,6 +39,8 @@ haritayı değiştirip ne olacağına bakarsın.
   kumda ayak izleri, kelebekler ve düşen yapraklar. Az hareket istersen bunlar durur.
 - **WebGL2 ile hızlı çizim.** Çalışmadığı cihazlar için Sade görünüm var; orada gölgeler dönmez, ağaçlar
   sallanmaz, ateşin çevresinde gerçek ışık yerine bir parıltı olur. Ekran kartı devre dışı kalırsa harita kendiliğinden ona geçer.
+- **İki tür dünya:** _Kendi Dünyam_ yalnızca senindir ve interneti hiç kullanmaz. _Toplu Dünya_ ise herkesin, kendi
+  seçtiği bir adla birlikte şekillendirdiği tek dünyadır. Günlük kimin ne yaptığını anlatır, tıklayınca harita oraya gider.
 - **Dünyaların kaydedilir:** sen oynarken kendiliğinden. Dosyaya indirebilir, bağlantıyla paylaşabilirsin.
 - **Türkçe ve İngilizce;** bilgisayarda ve telefonda, fareyle, dokunarak veya klavyeyle.
 
@@ -55,6 +57,26 @@ Bu üçü sinema modunda çekilmiş fotoğraf.
 | Türler nasıl değişti, doğa ayarları                                     | Telefonda                                                                                |
 | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | ![Adalar haritasında nüfus grafiği ve doğa ayarları](docs/chart-tr.png) | <img src="docs/phone-tr.png" width="220" alt="Dar ekranda izlenen tavşan ve ne yaptığı"> |
+
+## Toplu Dünya
+
+![Toplu Dünya'da yağmur: biri henüz oluşmamış bir göl çiziyor, yanda ziyaretçi günlüğü](docs/shared-tr.png)
+
+Herkesin paylaştığı tek dünya: [/#toplu](https://gorkemedizozpekmezci-del.github.io/minik-dunya/#toplu). Bir ad yeter, hesap gerekmez. İçeride biri oldukça yaşar, herkes
+çıkınca dinlenir.
+
+- **Yapabildiklerin:** araziyi çizmek, hayvan bırakmak veya kaldırmak, havayı değiştirmek, afet başlatmak. Çizdiğin yer
+  hemen görünür, sunucu onaylayınca gerçek olur. Onaylamazsa nedeni tek cümleyle yazar.
+- **Biraz sabır:** arka arkaya beş darbe, sonra altı saniyede bir. Hava 45 saniyede bir değişebilir. İki afet
+  arasında herkes için beş, aynı ziyaretçi için on beş dakika geçer. Kalan süre fırça panelinde görünür.
+- **Kimse bozamaz:** su, orman ve yeşil alan hep yeterli kalır. Hiçbir ziyaretçi bir türün son hayvanlarını
+  kaldıramaz.
+- **Geri al** kendi son darbeni iki dakika içinde geri alır; yangın geri alınamaz.
+- **Herkes için aynı:** hız sabittir, doğa ayarları yoktur. Görüntüyü dondurabilirsin ama dünya durmaz.
+- **100 ziyaretçilik yer var,** aynı adresten en çok beş. Ücretsiz bir planda çalışır. Günlük hak biterse dünya
+  Türkiye saatiyle 03.00'e kadar kapanır; _Kendi Dünyam_ yine açıktır.
+
+<img src="docs/entrance-tr.png" width="480" alt="Giriş ekranı adını ve Kendi Dünyam ile Toplu Dünya arasındaki seçimini soruyor">
 
 ## Kontroller
 
@@ -81,8 +103,13 @@ Geri alma, dünya kapanınca biter: yeniden açtığında önceki darbeler geri 
 
 ## Gizlilik
 
-Hesap, sunucu ve izleme yok; uygulama başka hiçbir yerden bir şey yüklemez. Dünyaların tarayıcında kalır.
-Bağlantıdaki dünya, adresin `#` işaretinden sonraki bölümündedir; tarayıcılar bu bölümü sunucuya göndermez.
+Hesap, izleme ve reklam yok. Giriş ekranı da _Kendi Dünyam_ da interneti kullanmaz: oradaki dünyaların
+tarayıcında kalır. Bağlantıdaki dünya, adresin `#` işaretinden sonraki bölümündedir; tarayıcılar bu bölümü sunucuya
+göndermez. Böyle bir bağlantı her zaman _Kendi Dünyam_ içinde açılır.
+
+_Toplu Dünya_ internete bağlanır ve ancak sen onu seçince başlar. O zaman yazdığın adı ve yaptıklarını diğerleri
+görür. Bağlantıyı Cloudflare taşır ve her barındırma hizmeti gibi IP adresini görür. Oyun bu adresi kaydetmez; aynı yerden çok
+fazla bağlantı gelmesini önlemek için yalnızca bir süre bellekte tutar. Adın, yaptıklarının yanında bir hafta kalır; sonra orada yalnızca "Bir ziyaretçi" yazar.
 
 ## Sınırlar
 
@@ -112,6 +139,8 @@ Node.js 22.18 veya daha yenisi gerekir.
 | `npm test`                             | Birim ve özellik testleri                                     |
 | `npm run test:balance`                 | Bütün türler yaşıyor mu? `--seeds`, `--minutes`, `--disaster` |
 | `npm run test:e2e -- --project=chrome` | Yayın derlemesini tarayıcıda dener                            |
+| `npm run server`                       | Toplu Dünya’yı bu bilgisayarda açar, hiçbir şey saklamaz      |
+| `npm run test:load`                    | O sunucuya yüz ziyaretçi ve birkaç saldırgan gönderir         |
 | `npm run lint` / `npm run typecheck`   | Kod denetimi; motorda `Math.random` ve tarih kullanılamaz     |
 
 Testler `edge`, `firefox` ve `webkit` ile de çalışır. Son ikisi önce indirilmelidir:

@@ -421,3 +421,46 @@ describe('the library', () => {
     expect(save?.name).toBe('Lakeside');
   });
 });
+
+describe('leaving for the shared world', () => {
+  it('saves the world first, and comes back to it', async () => {
+    const tab = await new Tab().start();
+    tab.play(50);
+    const { code } = tab;
+    await tab.library.close();
+    expect(tab.state.current).toBeNull();
+    // Another tab can have it meanwhile.
+    expect(held.size).toBe(0);
+    await tab.start();
+    expect(tab.code).toBe(code);
+    expect(tab.names).toEqual(['Lakeside']);
+  });
+
+  it('opens a link on the way back, and keeps the world from before', async () => {
+    const tab = await new Tab().start();
+    tab.play(20);
+    await tab.library.close();
+    await tab.start(await writeLink(makeSetup()));
+    expect(tab.state.name).toBe('Shared');
+    await tab.library.list();
+    expect(tab.names).toContain('Lakeside');
+  });
+
+  it('does not lose a world that the browser cannot keep', async () => {
+    const tab = await new Tab(() => Promise.reject(new Error('blocked'))).start();
+    tab.play(50);
+    const { code } = tab;
+    await tab.library.close();
+    expect(tab.state.current).toBeNull();
+    await tab.start();
+    expect(tab.code).toBe(code);
+    expect(tab.state.name).toBe('Lakeside');
+  });
+
+  it('can be asked for twice', async () => {
+    const tab = await new Tab().start();
+    await Promise.all([tab.library.close(), tab.library.close()]);
+    expect(tab.state.current).toBeNull();
+    expect(held.size).toBe(0);
+  });
+});

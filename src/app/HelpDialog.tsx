@@ -22,6 +22,7 @@ export function HelpDialog({ ref }: { ref: RefObject<HTMLDialogElement | null> }
         <p>{t('help.log')}</p>
         <p>{t('help.panels')}</p>
         <p>{t('help.save')}</p>
+        <p>{t('help.shared')}</p>
         <p>{t('help.keys', { keys: t('map.help') })}</p>
         <p>{t('help.model')}</p>
       </div>

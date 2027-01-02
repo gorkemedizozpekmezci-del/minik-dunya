@@ -29,6 +29,24 @@ jobs:
       - run: npm ci
       - run: npm run ${{ matrix.task }}
 
+  # Only builds the server of the shared world. It is never published from here.
+  server:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    env:
+      WRANGLER_SEND_METRICS: false
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npm run check
+
   e2e:
     runs-on: ubuntu-latest
     strategy:

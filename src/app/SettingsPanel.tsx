@@ -13,7 +13,8 @@ import type { Sound } from './useSound.ts';
 import { VolumeSlider } from './VolumeSlider.tsx';
 
 interface SettingsPanelProps {
-  settings: Settings;
+  /** `null` if they are not for this user to change. */
+  settings: Settings | null;
   onChange: (settings: Settings) => void;
   sound: Sound;
   /** Whether it is never dark on the map. */
@@ -44,7 +45,6 @@ export function SettingsPanel({
   onClose,
 }: SettingsPanelProps) {
   const { t } = useI18n();
-  const isDefault = SETTING_NAMES.every((name) => settings[name] === DEFAULT_SETTINGS[name]);
   return (
     <section
       aria-label={t('settings.title')}
@@ -57,53 +57,8 @@ export function SettingsPanel({
         </Button>
       </div>
       <div className="space-y-1 overflow-y-auto px-2 pb-2 text-sm">
-        <h3 className="font-serif text-base font-semibold">{t('settings.nature')}</h3>
-        {PERCENTS.map((name) => (
-          <Slider
-            key={name}
-            name={name}
-            value={settings[name]}
-            onCommit={(value) => {
-              onChange({ ...settings, [name]: value });
-            }}
-          />
-        ))}
-        <label className="flex min-h-11 items-center gap-3 font-semibold">
-          <input
-            type="checkbox"
-            checked={settings.arrivals === 1}
-            onChange={(event) => {
-              onChange({ ...settings, arrivals: event.target.checked ? 1 : 0 });
-            }}
-            className="size-5 shrink-0 accent-leaf"
-          />
-          {t('settings.arrivals')}
-        </label>
-        <label className="flex min-h-11 items-center gap-3 font-semibold">
-          <input
-            type="checkbox"
-            checked={settings.disasters === 1}
-            aria-describedby="setting-disasters-hint"
-            onChange={(event) => {
-              onChange({ ...settings, disasters: event.target.checked ? 1 : 0 });
-            }}
-            className="size-5 shrink-0 accent-leaf"
-          />
-          {t('settings.disasters')}
-        </label>
-        <p id="setting-disasters-hint" className="-mt-1 mb-2">
-          {t('settings.disasters.hint')}
-        </p>
-        <Button
-          aria-disabled={isDefault}
-          onClick={() => {
-            if (!isDefault) onChange(DEFAULT_SETTINGS);
-          }}
-          className="w-full border border-field aria-disabled:opacity-60"
-        >
-          {t('settings.reset')}
-        </Button>
-        <h3 className="border-t border-line pt-3 font-serif text-base font-semibold not-first:mt-4">
+        {settings && <NatureSettings settings={settings} onChange={onChange} />}
+        <h3 className="border-line font-serif text-base font-semibold not-first:mt-4 not-first:border-t not-first:pt-3">
           {t('settings.view')}
         </h3>
         <label className="flex min-h-11 items-center gap-3 font-semibold">
@@ -161,6 +116,67 @@ export function SettingsPanel({
         </p>
       </div>
     </section>
+  );
+}
+
+function NatureSettings({
+  settings,
+  onChange,
+}: {
+  settings: Settings;
+  onChange: (settings: Settings) => void;
+}) {
+  const { t } = useI18n();
+  const isDefault = SETTING_NAMES.every((name) => settings[name] === DEFAULT_SETTINGS[name]);
+  return (
+    <>
+      <h3 className="font-serif text-base font-semibold">{t('settings.nature')}</h3>
+      {PERCENTS.map((name) => (
+        <Slider
+          key={name}
+          name={name}
+          value={settings[name]}
+          onCommit={(value) => {
+            onChange({ ...settings, [name]: value });
+          }}
+        />
+      ))}
+      <label className="flex min-h-11 items-center gap-3 font-semibold">
+        <input
+          type="checkbox"
+          checked={settings.arrivals === 1}
+          onChange={(event) => {
+            onChange({ ...settings, arrivals: event.target.checked ? 1 : 0 });
+          }}
+          className="size-5 shrink-0 accent-leaf"
+        />
+        {t('settings.arrivals')}
+      </label>
+      <label className="flex min-h-11 items-center gap-3 font-semibold">
+        <input
+          type="checkbox"
+          checked={settings.disasters === 1}
+          aria-describedby="setting-disasters-hint"
+          onChange={(event) => {
+            onChange({ ...settings, disasters: event.target.checked ? 1 : 0 });
+          }}
+          className="size-5 shrink-0 accent-leaf"
+        />
+        {t('settings.disasters')}
+      </label>
+      <p id="setting-disasters-hint" className="-mt-1 mb-2">
+        {t('settings.disasters.hint')}
+      </p>
+      <Button
+        aria-disabled={isDefault}
+        onClick={() => {
+          if (!isDefault) onChange(DEFAULT_SETTINGS);
+        }}
+        className="w-full border border-field aria-disabled:opacity-60"
+      >
+        {t('settings.reset')}
+      </Button>
+    </>
   );
 }
 

@@ -9,6 +9,8 @@ export {
   type BrushSize,
   type GroundBrush,
   type Intervention,
+  type Mend,
+  type Stroke,
 } from './actions.ts';
 export {
   SEASONS,
