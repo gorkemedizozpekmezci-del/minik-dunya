@@ -236,27 +236,22 @@ test('nothing is loaded from elsewhere, and nothing goes wrong', async ({ page, 
 });
 
 test('an animal can be followed with a click', async ({ page }) => {
-  await open(page);
+  // Nothing moves, so nobody flies into the way or dies, and all animals are always at the same place.
+  await openKnown(page);
   // The camera brings the animal to the middle of the screen, unless it is at an edge of the map.
   let name = '';
   for (let i = 0; i < 20 && name === ''; i++) {
     await button(page, 'Follow the next animal').click();
-    await page.waitForTimeout(900);
-    await button(page, 'Pause').click();
     const before = await look(page);
-    const [chosen] = await card(page).getByRole('heading').allInnerTexts();
+    const chosen = await card(page).getByRole('heading').innerText();
     await map(page).focus();
     await page.keyboard.press('Escape');
     await expect(card(page)).toBeHidden();
-    // The ring around it is gone. If there was none to see, a tree hides the animal or it has died.
-    if (before !== (await look(page))) {
-      const { width, height } = page.viewportSize() ?? { width: 0, height: 0 };
-      await map(page).click({ position: { x: width / 2, y: height / 2 } });
-      const [found] = await card(page).getByRole('heading').allInnerTexts();
-      if (found !== undefined && found === chosen) name = found;
-    }
-    // Then the next one has to do.
-    if (name === '') await button(page, 'Play').click();
+    // The ring around it is gone. If a tree hides both, the next one has to do.
+    if (before === (await look(page))) continue;
+    const { width, height } = page.viewportSize() ?? { width: 0, height: 0 };
+    await map(page).click({ position: { x: width / 2, y: height / 2 } });
+    if ((await card(page).getByRole('heading').allInnerTexts())[0] === chosen) name = chosen;
   }
   expect(name).not.toBe('');
   await expect(page.getByRole('status')).toContainText(`Following ${name}`);
