@@ -17,10 +17,13 @@ export async function open(page: Page): Promise<void> {
   await expectReady(page);
 }
 
-/** What is on the map at this moment, without the controls. */
+/** What is on the map at this moment, without the controls and the frame that shows the focus. */
 export const glance = async (page: Page) =>
   (
-    await map(page).screenshot({ style: 'main > :not([role=application]) { visibility: hidden }' })
+    await map(page).screenshot({
+      style: `main > :not([role=application]) { visibility: hidden }
+        [role=application] { outline: none !important }`,
+    })
   ).toString('base64');
 
 /** What is on the screen is accessible, and nothing is cut off. */
